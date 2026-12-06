@@ -1,7 +1,7 @@
 // Custom notification mod for CLI for Beginners:
 // - Agent notifications (done / blocked / error) are filtered against stale/duplicate
-//   re-triggers and forwarded to macOS Notification Center via terminal-notifier
-//   (with Space name, Session title, AI icon, action prompt, and click-to-focus).
+//   re-triggers and forwarded to macOS Notification Center via per-AI wrapper apps
+//   (left: AI icon, right: Space color badge, title: Space name, body: ┗▸ Session + status).
 // - Regular in-app feedback toasts (copy confirmations, errors, machine login)
 //   render as normal in-window cards.
 
@@ -27,6 +27,14 @@ import {
 } from "herdr";
 
 const DOT = { error: "blocked", warning: "working", success: "done", info: "accent" };
+const AVATAR_COLORS = {
+  ansi6: "#22a99a",
+  ansi3: "#e3814f",
+  ansi4: "#5b8def",
+  ansi5: "#8b7cf6",
+  ansi2: "#3fae6a",
+  ansi1: "#d9649a",
+};
 const SEEN_KEY = "cfb-toast.seen.v1";
 const STALE_MS = 90_000;
 const DEBOUNCE_MS = 5_000;
@@ -100,9 +108,19 @@ function classifyStatus(p, agent, term) {
   return agent?.status ?? term?.status ?? "info";
 }
 
+function resolveAiKey(agent, term) {
+  const raw = String(agent?.program?.key ?? term?.program?.key ?? agent?.app ?? term?.agent ?? "").toLowerCase();
+  if (raw.includes("claude")) return "claude";
+  if (raw.includes("codex")) return "codex";
+  if (raw.includes("antigravity") || raw === "agy") return "antigravity";
+  return raw;
+}
+
 function resolveSessionName(termId, agent, term, allSpaces, allPanes) {
   const tab = allSpaces.flatMap((s) => s.tabs).find((t) => t.id === agent?.tab);
-  const pane = allPanes.find((x) => x.terminal === termId) ?? (tab ? allPanes.find((x) => x.tab === tab.id && x.terminal) : null);
+  const pane =
+    allPanes.find((x) => x.terminal === termId) ??
+    (tab ? allPanes.find((x) => x.tab === tab.id && x.terminal) : null);
   const progName = agent?.program?.name ?? pane?.program?.name ?? term?.program?.name ?? "";
   const live = cleanTitle(pane?.title || agent?.title || "");
   const isPath = /^[~/]|^[A-Za-z]:\\/.test((pane?.title || agent?.title || "").replace(/^[^\p{L}\p{N}~/]+/u, ""));
@@ -132,20 +150,30 @@ function resolveSessionName(termId, agent, term, allSpaces, allPanes) {
   return raw || progName || termId;
 }
 
-function resolveSpaceName(agent, term, allSpaces) {
-  if (agent?.space_name) return agent.space_name;
-  const sp = allSpaces.find((s) => s.id === agent?.space);
-  if (sp?.name) return sp.name;
-  const cwd = term?.cwd || "";
-  if (cwd) {
-    const parts = cwd.replace(/\/+$/, "").split("/");
-    const last = parts[parts.length - 1];
-    if (last) return last;
+function resolveSpaceInfo(agent, term, allSpaces, t) {
+  const sp = allSpaces.find((s) => s.id === agent?.space) ?? null;
+  let name = agent?.space_name || sp?.name || "";
+  if (!name) {
+    const cwd = term?.cwd || "";
+    if (cwd) {
+      const parts = cwd.replace(/\/+$/, "").split("/");
+      name = parts[parts.length - 1] || "";
+    }
   }
-  return "Herdr";
+  if (!name) name = "Herdr";
+
+  const colorKey = (shared("space.colors") ?? {})[sp?.id ?? agent?.space ?? ""] ?? "ansi6";
+  const color = colorKey.startsWith("#") ? colorKey : (AVATAR_COLORS[colorKey] ?? t[colorKey] ?? "#5b8def");
+
+  // Match cfb-sidebar avatar letter rule: skip leading '/', '~', spaces
+  const cleaned = name.replace(/^[\s/~]+/, "");
+  const first = [...cleaned][0] ?? "H";
+  const mark = /^[a-z]$/.test(first) ? first.toUpperCase() : first;
+
+  return { name, color, mark };
 }
 
-function formatMessage(status, aiName, p, spaceName, sessionName) {
+function formatStatusMessage(status, aiName, p, spaceName, sessionName) {
   const label =
     status === "blocked"
       ? "⚠️ 需要你確認／回覆"
@@ -165,10 +193,7 @@ function formatMessage(status, aiName, p, spaceName, sessionName) {
     body.toLowerCase() === `${aiName.toLowerCase()} finished` ||
     body.toLowerCase() === `${aiName.toLowerCase()} needs you`;
 
-  if (!redundant) {
-    return aiName ? `${label}（${aiName}）· ${body}` : `${label} · ${body}`;
-  }
-  return aiName ? `${label}（${aiName}）` : label;
+  return redundant ? label : `${label} · ${body}`;
 }
 
 function shouldSuppress(termId, status, agent, term, now) {
@@ -243,18 +268,17 @@ export default class CfbToast extends View {
 
     recordDelivered(termId, status, agent, term, now);
 
-    // Play Herdr attention sound here when built-in sounds.enabled is turned off
-    // so suppressed/stale notifications stay silent while real ones still chime.
     const builtinSoundOn = settings()?.sounds?.enabled !== false;
     if (!builtinSoundOn) {
       if (status === "blocked" || status === "error") playSound("blocked");
       else if (status === "done") playSound("done");
     }
 
-    const spaceName = resolveSpaceName(agent, term, allSpaces);
+    const space = resolveSpaceInfo(agent, term, allSpaces, theme());
     const sessionName = resolveSessionName(termId, agent, term, allSpaces, allPanes);
+    const aiKey = resolveAiKey(agent, term);
     const aiName = agent?.program?.name ?? term?.program?.name ?? agent?.app ?? "";
-    const message = formatMessage(status, aiName, p, spaceName, sessionName);
+    const statusMsg = formatStatusMessage(status, aiName, p, space.name, sessionName);
     const iconRel = p.icon || agent?.program?.icon || term?.program?.icon || "";
     const iconAbs = iconRel
       ? (iconRel.startsWith("/") ? iconRel : `${appHome()}/${iconRel}`)
@@ -264,11 +288,15 @@ export default class CfbToast extends View {
 
     exec("sh", [
       script,
-      spaceName,
+      space.name,
       sessionName,
-      message,
+      statusMsg,
+      aiKey,
+      aiName,
       `herdr-${termId}`,
       iconAbs,
+      space.color,
+      space.mark,
       focusCmd,
       termId,
     ]).catch(() => {});

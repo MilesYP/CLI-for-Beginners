@@ -58,7 +58,7 @@
     3. **`🚀 最高權限`（烈焰橘紅底 `#EA580C`）**：當前對話 session 自動放行所有工具與指令。
 - **macOS 系統通知與防誤報過濾（`layout/mods/cfb-toast/`，2026-12-06）**：
   - 在 `cli-for-beginners.json` 根節點指定 `"toast": "cfb-toast"` 接管通知：
-    - **AI Agent 通知改送 macOS 右上角系統通知**（需 `brew install terminal-notifier`，未安裝時自動降級 `osascript`）：標題顯示**空間名稱**、副標顯示 **Session／分頁主題**、內文顯示**需要做什麼（⚠️ 需要確認／✅ 已完成／❌ 發生錯誤）與 AI 名稱**，右側附該 AI 的 PNG 圖示（自動從 Herdr SVG 轉檔快取於 `~/.config/herdr-app/data/cfb-toast-icons/`），**點擊通知會直接喚起 Herdr 並跳轉到該 Session**。
+    - **AI Agent 通知改送 macOS 右上角系統通知**（需 `brew install terminal-notifier`，未安裝時自動降級 `osascript`）：執行一次 `sh ~/.config/herdr-app/mods/cfb-toast/setup-ai-notifiers.sh` 可在 `~/Applications/` 建立 3 個輕量 AI 通知包裝 App（`Herdr-Claude.app`、`Herdr-Codex.app`、`Herdr-Antigravity.app`），讓通知**左側大圖示直接顯示對應 AI**、**右側動態顯示該 Space 的同色方塊與首字**；文字採分級排版（粗體空間原名 ＋ 細體 `┗▸ Session 主題` ＋ 需要做什麼：`⚠️ 需要確認`／`✅ 已完成`／`❌ 發生錯誤`），**點擊通知直接喚起 Herdr 並跳轉到該 Session**。
     - **防誤報過濾**：正在檢視該終端機、狀態已為 `idle`、狀態變更超過 90 秒（舊 session 重連／重繪觸發）或同一 `(status, since/turn)` 已通知過時，靜默吞掉不跳通知也不出聲（建議將 `~/.config/herdr-app/settings.json` 的 `sounds.enabled` 設為 `false`，由 `cfb-toast` 在通過過濾後才播提示音）。
     - **一般操作回饋**（例如複製路徑、刪除檔案、錯誤與機器登入提示）維持原本 Herdr 視窗內小卡。
 - **左側 Agent 列右鍵選單「恢復成未讀樣式（藍點）」（`layout/mods/cfb-sidebar/views/agents.js`）**：
