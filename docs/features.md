@@ -80,7 +80,7 @@
   - 分頁名稱若剛好是 AI 程式名（Claude Code、Codex、Antigravity 等，新增選單開分頁時的預設名），一律當成自動命名，會繼續跟著對話主題更新；AI 還沒啟動完成前不判定「手動命名」。你自己改過的名字仍保留不動。
   - 一到三個字的對話主題也會顯示；Codex 等待批准時加在終端標題前的 `Action Required` 不會列入分頁名稱。
 - **右上工具列（`layout/layouts/estro9k.json` ＋ `layout/mods/cfb-tabs/views/menu.js`，2026-12-03）**：
-  - 順序為 To-do → Changes → Files → Plan，To-do 預設隱藏。
+  - 順序為 To-do → Changes → Files → Plan，四個都預設顯示（2026-12-06 起 To-do 也預設顯示）。
   - `⋮` 列出全部功能，每項前有勾選框，點一下就顯示或隱藏，選單不會關閉，可連續調整；設定依 layout 記住（`shared` 的 `better-tabs.toolbar`）。
 - **Codex 複製內容自動標色與深色主題（`cli/codex-copy-highlight.md` ＋ `cli/cli-beginner-dark.tmTheme`）**：
   - `install.sh` 會自動安裝 `~/.codex/themes/cli-beginner-dark.tmTheme` 並將 `~/.codex/config.toml` 的 `theme` 設為 `"cli-beginner-dark"`（為多行複製區塊加上深藍底色與亮青色文字）。安裝**不會**寫入 `~/.codex/AGENTS.md`；要讓 Codex 照 `📋 ：` 標色規則回覆，請自行把 `cli/codex-copy-highlight.md` 的內容貼進自己的 Codex 規則。
@@ -135,6 +135,6 @@
   - 接回 Codex 舊對話時，Plan 會向 Herdr 查詢現行終端。舊終端已關閉時，會依工作目錄與對話資訊重新定位分頁。
   - Antigravity CLI 透過原生 `update_steps` 更新 Plan。
 - **權限模式**由終端專屬設定優先決定。沒有終端專屬設定時，權限 hook 與 Codex 狀態列會從目前目錄向上查找最近的設定，避免切入子目錄後跳回預設值。
-- **To-do**：清單存在 `~/.local/share/over9k/todos/<專案>.md`，不寫進專案。例外：專案原本就有 `TODO.md` 時，打勾會同步劃掉相同文字那行；在「From TODO.md」刪建議會刪掉那行；開啟某專案的 Sync 會建立 `TODO.md`（並加進 `.git/info/exclude`）。
+- **To-do（2026-12-06 改寫）**：唯讀顯示目前空間專案的 `STATUS.yaml`（進度 MCP／ProgressHub 寫的現況），從空間資料夾往上找最多 4 層，每 4 秒重讀、視窗看不到時暫停。上方各狀態數量可點選只看一種，「需接續／全部」切換是否列出完成的工作（選擇會記住）；有待決時以橘框置頂；點工作卡片展開最近存檔點、在等什麼與最近 3 筆驗收。面板不寫任何檔案，要改進度請對 AI 說「更新進度」。原本 over9k 的待辦清單、`todo` 指令、hook 與 `~/.local/share/over9k/todos/` 已不再使用（舊清單檔不會被刪）。
   - 面板上「Let agents keep these lists → Set up」需要 over9k 的 Options mod（沒安裝），按了只會失敗、不會改任何檔案。若日後要讓 agent 自動記待辦，需另外評估：它會寫 `~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md` 與 hook。
 

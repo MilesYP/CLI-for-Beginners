@@ -37,7 +37,7 @@
 | 右側 Files（標題顯示目前空間；自動跳到 agent 最後寫檔的資料夾，手動選資料夾時停住，按 Esc 恢復） | `cfb-files` ＋ 預覽分頁 `cfb-preview` | gsydler/herdr-cria（整合 HTML／Mermaid／音訊／影片） |
 | 右側 Changes（標題顯示目前空間；「紀錄」分頁把 git 紀錄畫成分支圖，可切換全部分支／目前分支，點一筆看改了哪些檔案、再點檔案看差異；「未 commit」分頁列出還沒 commit 的修改；唯讀，沒有 Commit 按鈕） | `cfb-changes` | 由 Herdr 內建 `changes` 改寫 |
 | 右側 Plan（跟著 agent 終端機的任務；頂列顯示空間、下方是對話列） | `cfb-plans` | dendenlarin/herdr-agent-plans |
-| 右側 To-do（跟著專案的待辦） | `cfb-todos` | herunan/herdr-over9k |
+| 右側 To-do（標題顯示目前空間；唯讀顯示該專案進度 MCP 的 STATUS.yaml：各狀態數量、待你決定、工作卡片〈誰負責、狀態、階段、下一步〉，點卡片看存檔點與最近驗收，底部列共用檔鎖；沒有 STATUS.yaml 的專案顯示「還沒接入」） | `cfb-todos` | 由 herunan/herdr-over9k 的 `over9k-todos` 改寫；YAML 解析用 js-yaml 4.1.0（MIT，`layout/mods/cfb-todos/vendor/`） |
 | 底部狀態列與三段權限開關 | `cfb-status` | 由 Herdr `workspace-status` 客製擴充 |
 
 layout 由 Herdr 0.1.16 內建 `main` 改出，版面檔位於 `layout/layouts/cli-for-beginners.json`。
@@ -83,7 +83,7 @@ sh uninstall.sh               # 切回 main 並移除；資料檔保留
 | repo | commit | 取用內容 | 授權 |
 |---|---|---|---|
 | github.com/munza/herdr-mods | `f3e7881`（2026-11-23） | `cfb-sidebar`（原 `better-sidebar`；**已客製**：Agent 列右鍵下拉選單標記未讀藍點／已讀／釘選、點 Space 時 Agents 置頂、空間標題上色）、`cfb-tabs`（原 `better-tabs`；**已修改**：分頁自動命名誤判、⋮ 顯示／隱藏清單） | `layout/mods/LICENSE-herdr-mods` |
-| github.com/herunan/herdr-over9k | `193e9cc`（2026-11-21） | `cfb-usage`（原 `over9k-usage`；**已深度客製**：Claude `Pro` 標籤與 `Credit Est.` 剩餘額度追蹤）、`cfb-todos`（原 `over9k-todos`；未修改） | `layout/mods/LICENSE-herdr-over9k` |
+| github.com/herunan/herdr-over9k | `193e9cc`（2026-11-21） | `cfb-usage`（原 `over9k-usage`；**已深度客製**：Claude `Pro` 標籤與 `Credit Est.` 剩餘額度追蹤）、`cfb-todos`（原 `over9k-todos`；**已改寫**：改為唯讀顯示進度 MCP 的 STATUS.yaml，原本的待辦清單、`todo` 指令與 hook 已移除） | `layout/mods/LICENSE-herdr-over9k` |
 | github.com/dendenlarin/herdr-agent-plans | `b48d853`（2026-11-20） | `cfb-plans`（原 `agent-plans`；已修改：清除確認、三套 CLI 計畫同步、子代理顯示、空間／對話標頭） | `layout/mods/LICENSE-herdr-agent-plans` |
 | github.com/gsydler/herdr-cria | `6cff06a`（2026-11-23） | `cfb-files`（原 `cria-files-extended`；**已深度客製**：並排／分頁切換、自動跟隨預覽檔目錄＋高亮＋`↑`/`⌂` 導覽、方向鍵切檔、`Auto` 自動預覽篩選 UI）、`cfb-preview`（原 `cria-file-preview`；**已深度客製**：同分頁並排共用預覽框原地換檔、`Cmd+點擊` 含 `file://` 連結攔截、`All`/`Media` 與四方向鍵切檔、觸控板兩指捏合 `on_pinch` 縮放） | `layout/mods/LICENSE-herdr-cria` |
 | github.com/jjongkwann/herdr-files-plus | `7563016`（2026-11-23） | HTML 結構預覽＋瀏覽器外開、Markdown Mermaid 離線渲染（整合進 `cfb-preview`） | `layout/mods/LICENSE-herdr-files-plus-jjong` |

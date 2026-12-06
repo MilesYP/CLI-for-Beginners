@@ -142,8 +142,7 @@
                         "container": "panel",
                         "stack": "panel-body",
                         "target": "todos"
-                      },
-                      "hidden": true
+                      }
                     },
                     {
                       "id": "changes",
