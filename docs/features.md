@@ -78,6 +78,7 @@
 - **Spaces 資料夾與 Agent 角標**：點 Spaces 標題列的資料夾＋新增資料夾，右鍵可改名、上移／下移、新增一層子資料夾或刪除空資料夾。上移／下移可以跨過同一層的 Space 或資料夾，順序會保留。可拖動本機空間到資料夾，也可拖到清單底部移出。Git worktree 隨它的主空間一起分組。每個 Space 的圖示角標顯示 Agent 數量，沒有 Agent 時省略。macOS 窄版的 Space 和 Agent 圖示同為 20 px。
 - **分頁名稱跟著 AI 對話主題（`layout/mods/cfb-tabs/actions/names.js`，2026-12-03）**：
   - 分頁名稱若剛好是 AI 程式名（Claude Code、Codex、Antigravity 等，新增選單開分頁時的預設名），一律當成自動命名，會繼續跟著對話主題更新；AI 還沒啟動完成前不判定「手動命名」。你自己改過的名字仍保留不動。
+  - 一到三個字的對話主題也會顯示；Codex 等待批准時加在終端標題前的 `Action Required` 不會列入分頁名稱。
 - **右上工具列（`layout/layouts/estro9k.json` ＋ `layout/mods/cfb-tabs/views/menu.js`，2026-12-03）**：
   - 順序為 To-do → Changes → Files → Plan，To-do 預設隱藏。
   - `⋮` 列出全部功能，每項前有勾選框，點一下就顯示或隱藏，選單不會關閉，可連續調整；設定依 layout 記住（`shared` 的 `better-tabs.toolbar`）。

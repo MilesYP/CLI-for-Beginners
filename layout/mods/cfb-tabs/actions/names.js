@@ -31,7 +31,7 @@ export function cleanName(text) {
 function titleText(title, pane) {
   const text = String(title ?? "")
     .replace(/^[^\p{L}\p{N}\p{Ps}\p{Pi}~/]+/u, "")
-    .replace(/^\[ [!.] \] /, "")
+    .replace(/^\[ [!.] \] (?:Action Required \| )?/, "")
     .trim();
   if (!text || text === pane?.terminal || text.includes("@") || text.toLowerCase() === pane?.program?.key)
     return null;
@@ -64,8 +64,8 @@ export function folderName(cwd, homePath = homeFolder()) {
 function onlyFolder(title, cwd, folder) {
   if (!folder) return false;
   if (title === folder || title === cleanPath(cwd)) return true;
-  const marked = /^(.{1,3}) [-–—|:] (.+)$/u.exec(title);
-  return Boolean(marked && marked[2] === folder);
+  const marked = /^(?:π|[^\p{L}\p{N}\s]{1,3}) [-–—|:] (.+)$/u.exec(title);
+  return Boolean(marked && marked[1] === folder);
 }
 
 // What a pane would call its tab, and how strongly. An agent's title is its topic, unless it's
