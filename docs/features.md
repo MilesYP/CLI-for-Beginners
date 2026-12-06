@@ -32,6 +32,7 @@
   - 只算寫檔：讀檔、搜尋、跑指令不會讓 `Files` 跳動；暫存資料夾（`/tmp`、scratchpad）裡的檔案也略過。
   - 優先順序：手動選的資料夾 → 開著的預覽圖所在資料夾 → agent 最後寫檔的資料夾 → 專案根目錄。
   - **停住**：在 `Files` 點資料夾、麵包屑、`↑` 或 `⌂` 後就停在那裡，標題列出現橘色 **「已停住」**。按一次 **`Esc`**、點「已停住」，或焦點離開 `Files`（例如點回終端機）就恢復跟隨。停住時第一次按 `Esc` 只恢復跟隨，不會關掉面板。
+  - **三段式 `Esc`（`cfb-tabs` ＋ `cfb-preview` ＋ `cfb-files` ＋ `keys.json`）**：同時開啟預覽窗格與右側面板時，按 `Esc` 依序先關閉預覽窗格 → 再收起右側面板 → 最後才送出原生 `Esc` 給終端機（中斷 agent）。
   - Claude 與 AGY 每個工具都經過守門 hook。Codex 另外在 `~/.codex/config.toml` 檔尾加一段 `apply_patch` 改檔後的 hook（`# >>> permission-guard activity` 標記區塊，`install.sh` 重跑不會重複），所以三套 CLI 改檔都會記到。放檔尾是因為 Codex 依位置記住已信任的 hook，插在前面會讓既有 hook 要重新信任；新加的這段第一次啟動 Codex 時要按一次信任。
   - 續接 Codex 對話時，寫檔紀錄使用 Agent Plans 的終端機判定，跟著目前的 Herdr 分頁。
 - **鍵盤方向鍵切圖＋觸控板兩指縮放**：

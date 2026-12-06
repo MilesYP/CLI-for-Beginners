@@ -9,9 +9,9 @@
 //   actions/names.js       tabs named after what runs in them
 // actions/ holds the logic with no drawing, views/ui.js the shared look.
 import { View } from "gpui-kit";
-import { shared, setShared, nextCommand, props, notify } from "herdr";
+import { shared, setShared, nextCommand, props, notify, layout, panes, spaces, focused, run } from "herdr";
 import { loadSettings } from "./settings.js";
-import { buttons, execute } from "./actions/engine.js";
+import { buttons, execute, find } from "./actions/engine.js";
 import { panelMemoryMethods } from "./views/panel-memory.js";
 import { arrangementMethods } from "./views/arrangement.js";
 import { dragMethods, DRAG_KEY, DRAG_TIMEOUT_MS } from "./views/drags.js";
@@ -89,9 +89,46 @@ class Tabs extends View {
 
   command(command) {
     if (command === "overflow") return this.openActions();
+    if (command === "esc") return this.handleEsc();
     if (!command.startsWith("button:")) return;
     const entry = this.entries().find((button) => button.id === command.slice(7));
     if (entry) this.act(entry.action);
+  }
+
+  // Three-stage Escape: 1) close preview pane, 2) hide side panel, 3) send Escape to terminal (interrupt agent).
+  handleEsc() {
+    const f = focused();
+    const activeSpace = spaces()?.find((s) => s.active);
+    const currentTab = f?.tab || activeSpace?.tabs?.find((t) => t.active)?.id || null;
+    const live = panes() ?? [];
+    const termPane = live.find((p) => p.terminal && (!currentTab || p.tab === currentTab));
+    const previewPanes = live.filter((p) => p.mod === "cfb-preview" && (!currentTab || p.tab === currentTab));
+
+    if (previewPanes.length > 0) {
+      for (const pp of previewPanes) {
+        try { run("pane.close", { pane: pp.pane }); } catch {}
+      }
+      if (termPane) {
+        try { run("pane.focus", { pane: termPane.pane }); } catch {}
+      }
+      return;
+    }
+
+    const panel = find(layout(), "panel");
+    if (panel && !panel.hidden) {
+      try { run("layout.hide", { id: "panel" }); } catch {}
+      if (termPane) {
+        try { run("pane.focus", { pane: termPane.pane }); } catch {}
+      }
+      return;
+    }
+
+    const term = f?.terminal || termPane?.terminal || null;
+    if (term) {
+      try { run("terminal.send_key", { keys: "escape", terminal: term }); } catch {}
+    } else {
+      try { run("terminal.send_key", { keys: "escape" }); } catch {}
+    }
   }
 
   act(action) {

@@ -231,11 +231,10 @@ export class Preview {
     cx.notify();
   }
 
-  closePreviewAndPanel() {
+  closePreviewOnly() {
     const live = panes() ?? [];
     const targetPane = this.paneId || live.find((p) => p.mod === "cfb-preview" && (!this.tabId || p.tab === this.tabId))?.pane;
     const termPane = live.find((p) => p.terminal && (!this.tabId || p.tab === this.tabId))?.pane;
-    try { run("layout.hide", { id: "panel" }); } catch {}
     if (targetPane) {
       try { run("pane.close", { pane: targetPane }); } catch {}
     }
@@ -248,7 +247,7 @@ export class Preview {
     const k = (e.key || e.keystroke || "").toLowerCase();
     if (k === "escape" || k === "esc") {
       cx.stop_propagation();
-      this.closePreviewAndPanel();
+      this.closePreviewOnly();
       return;
     }
     if (k === "left" || k === "arrowleft" || k === "up" || k === "arrowup" || k === "[") {
