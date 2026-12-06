@@ -381,10 +381,14 @@ export default class AgentPlans extends View {
     const key = (shared("space.colors") ?? {})[space.id] ?? "ansi6";
     const accent = key.startsWith("#") ? key : (AVATAR_COLORS[key] ?? t[key] ?? t.dim);
     const tint = /^#[0-9a-f]{6}$/i.test(accent) ? accent + "1f" : t.hover;
+    const termId = p?.terminal || p?.term?.address || focused()?.terminal || null;
     // px(4) here and pl(12) on the bar put the color bar on the plan's left edge.
-    return h_flex().flex_1().min_w(0).h(34).px(4).pr(10).gap(8).items_center().rounded(8).bg(tint)
+    return h_flex().flex_1().min_w(0).h(34).px(4).pr(8).gap(8).items_center().rounded(8).bg(tint)
       .child(div().w(5).h(20).rounded(3).flex_none().bg(accent))
-      .child(div().min_w(0).truncate().text_size(16.5).font_bold().text_color(t.foreground).child(space.name));
+      .child(div().flex_1().min_w(0).truncate().text_size(16.5).font_bold().text_color(t.foreground).child(space.name))
+      .when(Boolean(termId), (el) => el.child(
+        div().flex_none().px(6).py(2).rounded(5).bg(t.background).text_size(11.5).font_semibold().text_color(t.muted).tooltip(`終端代號：${termId}`).child(termId)
+      ));
   }
 
   sessionHead(t, p, status, where) {

@@ -56,10 +56,14 @@ function spaceTitle(t) {
   const key = (shared("space.colors") ?? {})[space.id] ?? "ansi6";
   const accent = key.startsWith("#") ? key : (AVATAR_COLORS[key] ?? t[key] ?? t.dim);
   const tint = /^#[0-9a-f]{6}$/i.test(accent) ? accent + "1f" : t.hover;
-  return h_flex().flex_shrink(1).min_w(0).h(34).px(4).pr(10).gap(8).items_center().rounded(8).bg(tint)
+  const termId = focused()?.terminal || null;
+  return h_flex().flex_shrink(1).min_w(0).h(34).px(4).pr(8).gap(8).items_center().rounded(8).bg(tint)
     .tooltip(space.folder ? baseName(space.folder) : space.name)
     .child(div().w(5).h(20).rounded(3).flex_none().bg(accent))
-    .child(div().min_w(0).truncate().text_size(16.5).font_bold().text_color(t.foreground).child(space.name));
+    .child(div().min_w(0).truncate().text_size(16.5).font_bold().text_color(t.foreground).child(space.name))
+    .when(Boolean(termId), (el) => el.child(
+      div().flex_none().px(6).py(2).rounded(5).bg(t.background).text_size(11.5).font_semibold().text_color(t.muted).tooltip(`終端代號：${termId}`).child(termId)
+    ));
 }
 
 const failed = (what) => (e) => notify({ title: `Couldn't ${what}`, body: String(e?.message ?? e), level: "error" });

@@ -7,7 +7,7 @@
 // 原本的 over9k-todos（自己記待辦、叫 AI 做某一項）已整個換掉；授權見 ../LICENSE-herdr-over9k。
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, readTextFile, theme, shared, window as appWindow } from "herdr";
+import { spaces, focused, readTextFile, theme, shared, window as appWindow } from "herdr";
 import { load as parseYaml } from "./vendor/js-yaml.mjs";
 
 const AVATAR_COLORS = {
@@ -37,10 +37,14 @@ function spaceTitle(t, space) {
   const key = (shared("space.colors") ?? {})[space.id] ?? "ansi6";
   const accent = key.startsWith("#") ? key : (AVATAR_COLORS[key] ?? t[key] ?? t.dim);
   const tint = /^#[0-9a-f]{6}$/i.test(accent) ? accent + "1f" : t.hover;
-  return h_flex().flex_1().min_w(0).h(34).px(4).pr(10).gap(8).items_center().rounded(8).bg(tint)
+  const termId = focused()?.terminal || null;
+  return h_flex().flex_1().min_w(0).h(34).px(4).pr(8).gap(8).items_center().rounded(8).bg(tint)
     .tooltip(space.folder ? baseName(space.folder) : space.name)
     .child(div().w(5).h(20).rounded(3).flex_none().bg(accent))
-    .child(div().min_w(0).truncate().text_size(16.5).font_bold().text_color(t.foreground).child(space.name));
+    .child(div().flex_1().min_w(0).truncate().text_size(16.5).font_bold().text_color(t.foreground).child(space.name))
+    .when(Boolean(termId), (el) => el.child(
+      div().flex_none().px(6).py(2).rounded(5).bg(t.background).text_size(11.5).font_semibold().text_color(t.muted).tooltip(`終端代號：${termId}`).child(termId)
+    ));
 }
 
 const chip = (label, color) => div().flex_none().px(5).rounded(4).text_size(11).font_bold().bg(color + "33").text_color(color).child(label);
