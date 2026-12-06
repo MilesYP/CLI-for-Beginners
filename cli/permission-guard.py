@@ -11,7 +11,7 @@ State file: ~/.cache/over9k/usage/permissions.json
 Usage:
   permission-guard.py get [terminal_id] [cwd]
   permission-guard.py set <ask|safe|full> [terminal_id] [cwd]
-  permission-guard.py hook <claude|agy|codex-pre|codex-perm>   (reads hook JSON from stdin)
+  permission-guard.py hook <claude|agy|codex-pre|codex-perm|activity>   (reads hook JSON from stdin)
 """
 
 import glob
@@ -414,6 +414,9 @@ def handle_hook(client):
         record_activity(tool_name, args, cwd)
     except Exception:
         pass
+    # Codex's PostToolUse on apply_patch: only records where it wrote, decides nothing.
+    if client == "activity":
+        return
     mode = get_mode(os.environ.get("HC_TERMINAL_ID"), cwd)
     destructive, reason = is_destructive(tool_name, args, cwd)
 
@@ -600,6 +603,28 @@ def connect_hooks(repo_statusline_dir=None):
                     if not text.endswith("\n"):
                         text += "\n"
                     text += "\n" + hook_block
+                # Where Codex wrote, for Herdr's Files panel. Its own block at the end of the
+                # file: Codex trusts hooks by their place in each list, so a hook added before
+                # the person's other PostToolUse hooks would make them ask for trust again.
+                act_start = "# >>> permission-guard activity (Herdr Files follows Codex)"
+                act_end = "# <<< permission-guard activity"
+                act_block = (
+                    f"{act_start}\n"
+                    f"[[hooks.PostToolUse]]\n"
+                    f'matcher = "^apply_patch$"\n'
+                    f"[[hooks.PostToolUse.hooks]]\n"
+                    f'type = "command"\n'
+                    f"command = '{guard_cmd} activity || true'\n"
+                    f"timeout = 5\n"
+                    f"{act_end}\n"
+                )
+                if act_start in text and act_end in text:
+                    pattern = re.compile(re.escape(act_start) + r".*?" + re.escape(act_end) + r"\n?", re.S)
+                    text = pattern.sub(act_block, text)
+                else:
+                    if not text.endswith("\n"):
+                        text += "\n"
+                    text += "\n" + act_block
                 with open(codex_cfg, "w", encoding="utf-8") as f:
                     f.write(text)
             except Exception as e:
