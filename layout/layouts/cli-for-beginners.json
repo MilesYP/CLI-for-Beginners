@@ -14,6 +14,7 @@
   "link_handlers": [
     "cfb-preview"
   ],
+  "toast": "cfb-toast",
   "terminal_padding": [
     14,
     12

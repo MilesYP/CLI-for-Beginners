@@ -39,6 +39,7 @@
 | 右側 Plan（跟著 agent 終端機的任務；頂列顯示空間、下方是對話列） | `cfb-plans` | dendenlarin/herdr-agent-plans |
 | 右側 To-do（標題顯示目前空間；唯讀顯示該專案進度 MCP 的 STATUS.yaml：各狀態數量、待你決定、工作卡片〈誰負責、狀態、階段、下一步〉，點卡片看存檔點與最近驗收，底部列共用檔鎖；沒有 STATUS.yaml 的專案顯示「還沒接入」） | `cfb-todos` | 由 herunan/herdr-over9k 的 `over9k-todos` 改寫；YAML 解析用 js-yaml 4.1.0（MIT，`layout/mods/cfb-todos/vendor/`） |
 | 底部狀態列與三段權限開關 | `cfb-status` | 由 Herdr `workspace-status` 客製擴充 |
+| macOS 系統通知與防誤報過濾（AI Agent 通知改送 macOS 通知中心，顯示空間名稱、Session 主題、AI 圖示與待處理狀態，點擊跳回該 Session；一般操作回饋維持視窗內小卡） | `cfb-toast` | 自寫（由 Herdr 內建 `toast` 改寫） |
 
 layout 由 Herdr 0.1.16 內建 `main` 改出，版面檔位於 `layout/layouts/cli-for-beginners.json`。
 
@@ -100,7 +101,7 @@ CLI-for-Beginners/
   install.sh / uninstall.sh 安裝與移除（install.sh 只保留最近 2 份備份）
   layout/
     layouts/cli-for-beginners.json  Herdr 版面
-    mods/<8 個 mod>/        版面用到的 mod 與 LICENSE-*
+    mods/<10 個 mod>/       版面用到的 mod 與 LICENSE-*
   cli/
     ai-statusline.sh        三套 CLI 共用彩色狀態列（安裝至 ~/.config/ai-statusline/statusline.sh）
     palette.json            共用色盤與 70% Context 警示門檻
