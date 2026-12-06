@@ -18,6 +18,7 @@ import glob
 import json
 import os
 import re
+import runpy
 import sqlite3
 import subprocess
 import sys
@@ -375,14 +376,29 @@ def written_file(tool_name, args, cwd):
     return os.path.normpath(path)
 
 
-def record_activity(tool_name, args, cwd):
-    term = os.environ.get("HC_TERMINAL_ID") or ""
+def codex_activity_terminal(payload):
+    # A resumed Codex session can inherit the address of its previous terminal.
+    # Share the terminal lookup used by Agent Plans for the same hook payload.
+    app_home = os.environ.get("HERDR_APP_HOME") or os.path.expanduser("~/.config/herdr-app")
+    plan_hook = os.path.join(app_home, "mods", "cfb-plans", "hook", "plan.py")
+    if not os.path.isfile(plan_hook):
+        return os.environ.get("HC_TERMINAL_ID")  # A standalone --permission-only install.
+    return runpy.run_path(plan_hook)["codex_terminal"](payload)
+
+
+def record_activity(tool_name, args, cwd, client, payload):
     file = written_file(tool_name, args, cwd)
-    if not term or not file:
+    if not file:
         return
     # Scratch and temp files aren't where the work is.
     real = os.path.realpath(file)
     if real.startswith(("/private/tmp/", "/private/var/folders/", "/tmp/", "/var/folders/")):
+        return
+    if client in {"activity", "codex-pre", "codex-perm"}:
+        term = codex_activity_terminal(payload)
+    else:
+        term = os.environ.get("HC_TERMINAL_ID")
+    if not term:
         return
     try:
         with open(ACTIVITY_PATH, "r", encoding="utf-8") as f:
@@ -411,7 +427,7 @@ def handle_hook(client):
 
     tool_name, args, cwd = extract_tool_info(payload)
     try:
-        record_activity(tool_name, args, cwd)
+        record_activity(tool_name, args, cwd, client, payload)
     except Exception:
         pass
     # Codex's PostToolUse on apply_patch: only records where it wrote, decides nothing.
