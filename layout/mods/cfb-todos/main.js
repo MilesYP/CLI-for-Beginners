@@ -1,5 +1,6 @@
 // To-do 面板（CLI for Beginners 版）：唯讀顯示目前專案的進度現況（STATUS.yaml）。
 // STATUS.yaml 由進度 MCP（ProgressHub）寫入：工作項目、誰負責、狀態、下一步、待決、共用檔鎖。
+// 卡片預設折疊，只顯示名稱與狀態列；點開看下一步、存檔點與驗收。
 // 本面板只讀不寫：要改進度，對 AI 說「更新進度」「接手 PH-xxx」。這樣待辦只有一份，不會分岔。
 // 找檔：從目前空間的資料夾往上找 STATUS.yaml（最多 4 層），找不到就顯示「還沒接入」。
 // 讀檔：每 4 秒重讀一次（視窗看不到時暫停），內容沒變就不重畫。YAML 用 vendor/js-yaml.mjs（MIT）解析。
@@ -116,9 +117,10 @@ export default class Progress extends View {
         .child(chip(label, color))
         .child(div().flex_1().min_w(0).truncate().tooltip(text(item.stage)).child(text(item.stage)))
         .when(Boolean(waiting), (e) => e.child(div().flex_none().max_w(120).truncate().text_color(STATES.waiting[1]).tooltip(waiting).child(waiting))))
-      .when(Boolean(item.next_action), (e) => e.child(div().mt(5).text_size(12).text_color(t.muted).line_height(1.45)
-        .when(!open, (d) => d.max_h(35).overflow_hidden()).child(`下一步：${text(item.next_action)}`)))
+      // 預設只顯示上面兩列（名稱、狀態），點卡片才展開下一步、存檔點與驗收。
       .when(open, (e) => e.child(v_flex().mt(8).pt(8).gap(3).border_t(1).border_color(t.border).text_size(12)
+        .when(Boolean(item.next_action), (d) => d.child(div().text_size(11).text_color(t.dim).child("下一步"))
+          .child(div().mb(4).text_color(t.foreground).line_height(1.5).child(text(item.next_action))))
         .child(div().text_size(11).text_color(t.dim).child(`最近存檔點${item.updated_at ? `（${when(item.updated_at)}${item.updated_by?.ai ? ` · ${item.updated_by.ai}` : ""}）` : ""}`))
         .child(div().text_color(t.foreground).line_height(1.5).child(text(item.checkpoint) || "（還沒有存檔點）"))
         .when(Boolean(item.waiting?.reason), (d) => d.child(div().mt(4).text_size(11).text_color(t.dim).child("在等什麼")).child(div().line_height(1.5).child(text(item.waiting?.reason))))
