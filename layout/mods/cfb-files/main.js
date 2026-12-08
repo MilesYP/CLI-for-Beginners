@@ -48,22 +48,23 @@ const AVATAR_COLORS = {
   ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a",
 };
 
-// The active space as the panel's title, drawn as the Plan panel draws it: a color
-// bar and bold name on the space's tinted ground. "Files" when no space is active.
+// The active space as the panel's title: color bar, bold name, and terminal badge.
+// Returns { node, tint } so the panel header bar can fill full-bleed with the space tint.
 function spaceTitle(t) {
   const space = spaces().find((s) => s.active);
-  if (!space) return div().flex_none().font_semibold().child("Files");
+  if (!space) return { node: div().flex_none().font_semibold().child("Files"), tint: null };
   const key = (shared("space.colors") ?? {})[space.id] ?? "ansi6";
   const accent = key.startsWith("#") ? key : (AVATAR_COLORS[key] ?? t[key] ?? t.dim);
   const tint = /^#[0-9a-f]{6}$/i.test(accent) ? accent + "1f" : t.hover;
   const termId = focused()?.terminal || null;
-  return h_flex().flex_shrink(1).min_w(0).h(34).px(4).pr(8).gap(8).items_center().rounded(8).bg(tint)
+  const node = h_flex().flex_shrink(1).min_w(0).gap(8).items_center()
     .tooltip(space.folder ? baseName(space.folder) : space.name)
     .child(div().w(5).h(20).rounded(3).flex_none().bg(accent))
     .child(div().min_w(0).truncate().text_size(16.5).font_bold().text_color(t.foreground).child(space.name))
     .when(Boolean(termId), (el) => el.child(
       div().flex_none().px(6).py(2).rounded(5).bg(t.background).text_size(11.5).font_semibold().text_color(t.muted).tooltip(`終端代號：${termId}`).child(termId)
     ));
+  return { node, tint };
 }
 
 const failed = (what) => (e) => notify({ title: `Couldn't ${what}`, body: String(e?.message ?? e), level: "error" });
@@ -798,12 +799,14 @@ export default class Files extends View {
     const canGoHome = Boolean(!this.file && this.root && this.baseCwd && this.root !== this.baseCwd);
     const activeTypes = this.activeFilterTypes();
     const renderedRows = !this.file ? this.rows("", 0, [], t) : [];
+    const header = spaceTitle(t);
     return v_flex().id("files").relative().size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)
       .track_focus(this.menuFocus).on_key_down((e, cx) => this.menuKey(e, cx))
       .on_mouse_down("right", (e, cx) => this.openMenu(e, cx))
-      .child(h_flex().w_full().h(48).flex_none().flex_shrink_0().pl(10).pr(10).gap(6).items_center().border_b(1).border_color(t.border)
+      .child(h_flex().w_full().h(48).flex_none().flex_shrink_0().pl(12).pr(10).gap(6).items_center().border_b(1).border_color(t.border)
+        .when(Boolean(header.tint), el => el.bg(header.tint))
         .when(Boolean(this.file), el => el.child(div().id("files-back").w(20).flex_none().cursor_pointer().text_color(t.muted).on_click((_e, cx) => { this.show(null); cx.notify(); }).child("←")))
-        .child(spaceTitle(t))
+        .child(header.node)
         .child(div().flex_1().min_w(0).truncate().text_right().text_size(12).text_color(t.dim)
           .child(this.file ?? ""))
         // Ghost buttons in the Plan header's style: 26px, radius 6, no fill until hover, a line icon.

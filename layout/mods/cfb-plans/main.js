@@ -158,6 +158,15 @@ export default class AgentPlans extends View {
 
   // ---------- data ----------
 
+  forceRefresh(cx) {
+    this.sig = "";
+    this.lastCodexSync = null;
+    this.loading = false;
+    this.refresh(cx);
+    this.checkHooks(cx);
+    cx.notify();
+  }
+
   refresh(cx) {
     if (this.loading) return;
     this.loading = true;
@@ -373,22 +382,22 @@ export default class AgentPlans extends View {
   // The plan's space and session, drawn as the left Agents list draws them: the
   // space's header (color bar, bold name, tinted ground), then the agent's row.
   // Display only.
-  // The plan's space, for the panel's top bar: color bar, bold name, tinted ground.
-  // Null when the plan has no space.
+  // The plan's space, for the panel's top bar: color bar, bold name, and terminal badge.
+  // Returns { node, tint } so the top bar fills full-bleed with the space's tinted ground.
   spaceHead(t, p) {
-    const space = p?.space ? spaces().find((s) => s.id === p.space) : null;
-    if (!space) return null;
+    const space = (p?.space ? spaces().find((s) => s.id === p.space) : null) ?? spaces().find((s) => s.active);
+    if (!space) return { node: null, tint: null };
     const key = (shared("space.colors") ?? {})[space.id] ?? "ansi6";
     const accent = key.startsWith("#") ? key : (AVATAR_COLORS[key] ?? t[key] ?? t.dim);
     const tint = /^#[0-9a-f]{6}$/i.test(accent) ? accent + "1f" : t.hover;
     const termId = p?.terminal || p?.term?.address || focused()?.terminal || null;
-    // px(4) here and pl(12) on the bar put the color bar on the plan's left edge.
-    return h_flex().flex_shrink(1).min_w(0).h(34).px(4).pr(8).gap(8).items_center().rounded(8).bg(tint)
+    const node = h_flex().flex_shrink(1).min_w(0).gap(8).items_center()
       .child(div().w(5).h(20).rounded(3).flex_none().bg(accent))
       .child(div().min_w(0).truncate().text_size(16.5).font_bold().text_color(t.foreground).child(space.name))
       .when(Boolean(termId), (el) => el.child(
         div().flex_none().px(6).py(2).rounded(5).bg(t.background).text_size(11.5).font_semibold().text_color(t.muted).tooltip(`終端代號：${termId}`).child(termId)
       ));
+    return { node, tint };
   }
 
   sessionHead(t, p, status, where) {
@@ -585,24 +594,26 @@ export default class AgentPlans extends View {
     const pickedKey = tab && list.some((p) => p.key === this.pick[tab.id]) ? this.pick[tab.id] : null;
     const selected = list.find((p) => p.key === (pickedKey ?? focusedKey)) ?? list[0];
     const row = this.connectRow(t);
+    const header = this.spaceHead(t, selected);
 
-    return v_flex().id("ap-root").size_full().bg(t.background).text_color(t.foreground)
-      // The top bar carries the plan's space in place of a "Plan" title; the tools stay right.
-      .child(h_flex().h(48).flex_none().pl(12).pr(10).gap(6).items_center()
-        .child(this.spaceHead(t, selected) ?? div().flex_none().pl(6).text_size(14).font_semibold().child("Plan"))
+    return v_flex().id("ap-root").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground)
+      // The top bar carries the plan's space full-bleed across the header; the tools stay right.
+      .child(h_flex().w_full().h(48).flex_none().pl(12).pr(10).gap(6).items_center().border_b(1).border_color(t.border)
+        .when(Boolean(header.tint), (el) => el.bg(header.tint))
+        .child(header.node ?? div().flex_none().text_size(14).font_semibold().child("Plan"))
         .child(div().flex_1().min_w(0))
         .child(div().id("ap-agents").size(26).flex_none().rounded(6).flex().items_center().justify_center()
           .text_color(this.showConnect ? t.foreground : t.dim).cursor_pointer().tooltip("Connected agents")
           .hover((s) => s.bg(t.hover).text_color(t.foreground))
           .on_click((_e, cx) => { this.showConnect = !this.showConnect; cx.notify(); })
           .child(svg("mods/cfb-plans/settings.svg").size(15)))
-        .child(div().id("ap-close").size(26).flex_none().rounded(6).flex().items_center().justify_center()
-          .text_size(13).text_color(t.dim).cursor_pointer().tooltip("Hide panel")
+        .child(div().id("ap-refresh").size(26).flex_none().rounded(6).flex().items_center().justify_center()
+          .text_color(t.dim).cursor_pointer().tooltip("重新讀取 Plan")
           .hover((s) => s.bg(t.hover).text_color(t.foreground))
-          .on_click(() => run("layout.hide", { id: "panel" }))
-          .child("✕")))
-      .when(list.length > 1, (el) => el.child(this.chips(t, list, selected, tab.id)))
-      .child(v_flex().id("ap-scroll").flex_1().min_h(0).px(12).pb(12).overflow_y_scrollbar()
+          .on_click((_e, cx) => this.forceRefresh(cx))
+          .child(svg("mods/cfb-plans/refresh.svg").size(15))))
+      .when(list.length > 1, (el) => el.child(div().pt(8).child(this.chips(t, list, selected, tab.id))))
+      .child(v_flex().id("ap-scroll").flex_1().min_h(0).px(12).pt(8).pb(12).overflow_y_scrollbar()
         .child(selected ? this.plan(t, selected) : this.empty(t)))
       .when(Boolean(row), (el) => el.child(row));
   }
