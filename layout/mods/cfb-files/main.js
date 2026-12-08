@@ -801,9 +801,11 @@ export default class Files extends View {
     return v_flex().id("files").relative().size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)
       .track_focus(this.menuFocus).on_key_down((e, cx) => this.menuKey(e, cx))
       .on_mouse_down("right", (e, cx) => this.openMenu(e, cx))
-      .child(h_flex().w_full().h(48).flex_none().flex_shrink_0().pl(10).pr(14).gap(6).items_center().border_b(1).border_color(t.border)
+      .child(h_flex().w_full().h(48).flex_none().flex_shrink_0().pl(10).pr(10).gap(6).items_center().border_b(1).border_color(t.border)
         .when(Boolean(this.file), el => el.child(div().id("files-back").w(20).flex_none().cursor_pointer().text_color(t.muted).on_click((_e, cx) => { this.show(null); cx.notify(); }).child("←")))
         .child(spaceTitle(t))
+        .child(div().flex_1().min_w(0).truncate().text_right().text_size(12).text_color(t.dim)
+          .child(this.file ?? ""))
         // Ghost buttons in the Plan header's style: 26px, radius 6, no fill until hover, a line icon.
         .when(canGoUp, el => el
           .child(div().id("files-up-dir").size(26).flex_none().rounded(6).flex().items_center().justify_center().cursor_pointer()
@@ -817,8 +819,6 @@ export default class Files extends View {
             .tooltip(`返回專案根目錄 (${baseName(this.baseCwd)})`)
             .on_click((_e, cx) => this.resetToBaseDir(cx))
             .child(svg("mods/cfb-files/home.svg").size(15))))
-        .child(div().flex_1().min_w(0).truncate().text_right().text_size(12).text_color(t.dim)
-          .child(this.file ?? ""))
         .when(this.hold && !this.file, el => el.child(
           div().id("files-hold").flex_none().px(7).py(3).rounded(5).cursor_pointer().text_size(11).font_semibold()
             .bg(t.raised).text_color(t.blocked).hover(s => s.opacity(0.88))

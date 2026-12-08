@@ -23,15 +23,15 @@ const baseName = (p) => String(p ?? "").replace(/\/+$/, "").split("/").pop() || 
 // 目前空間當面板標題，畫法和 Files、Plan 相同。沒有空間時寫「變更」。
 function spaceTitle(t) {
   const space = spaces().find((s) => s.active);
-  if (!space) return div().flex_1().font_semibold().child("變更");
+  if (!space) return div().flex_none().font_semibold().child("變更");
   const key = (shared("space.colors") ?? {})[space.id] ?? "ansi6";
   const accent = key.startsWith("#") ? key : (AVATAR_COLORS[key] ?? t[key] ?? t.dim);
   const tint = /^#[0-9a-f]{6}$/i.test(accent) ? accent + "1f" : t.hover;
   const termId = focused()?.terminal || null;
-  return h_flex().flex_1().min_w(0).h(34).px(4).pr(8).gap(8).items_center().rounded(8).bg(tint)
+  return h_flex().flex_shrink(1).min_w(0).h(34).px(4).pr(8).gap(8).items_center().rounded(8).bg(tint)
     .tooltip(space.folder ? baseName(space.folder) : space.name)
     .child(div().w(5).h(20).rounded(3).flex_none().bg(accent))
-    .child(div().flex_1().min_w(0).truncate().text_size(16.5).font_bold().text_color(t.foreground).child(space.name))
+    .child(div().min_w(0).truncate().text_size(16.5).font_bold().text_color(t.foreground).child(space.name))
     .when(Boolean(termId), (el) => el.child(
       div().flex_none().px(6).py(2).rounded(5).bg(t.background).text_size(11.5).font_semibold().text_color(t.muted).tooltip(`終端代號：${termId}`).child(termId)
     ));
@@ -454,6 +454,7 @@ export default class Changes extends View {
       // 標題列：目前空間＋重新整理，與 Files、Plan 的標題列同高同樣式。
       .child(h_flex().w_full().h(48).flex_none().pl(10).pr(10).gap(6).items_center().border_b(1).border_color(t.border)
         .child(spaceTitle(t))
+        .child(div().flex_1().min_w(0))
         .child(div().id("cc-refresh").size(26).flex_none().rounded(6).flex().items_center().justify_center().cursor_pointer()
           .text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground)).tooltip("重新整理")
           .on_click((_e, cx) => { if (this.context) this.context.catchUp = true; this.refresh(cx); cx.notify(); })
