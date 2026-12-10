@@ -344,11 +344,12 @@ export class Agents {
     });
   }
 
-  subRow(t, s, shown, compact) {
+  subRow(t, s, view) {
     const k = s.t;
     const st = kidStatus(k, this.listed);
     const pic = icon(k.program, 14, t.foreground);
-    const on = k.address === shown;
+    const on = k.address === view.shown;
+    const name = view.subTabNames.get(k.address) || k.name || k.template || k.program?.name || k.address;
     return h_flex()
       .id(`sub-${k.address}`)
       .pl(39)
@@ -385,9 +386,9 @@ export class Agents {
           .flex_1()
           .truncate()
           .text_color(on ? t.foreground : t.muted)
-          .child(k.name || k.template || k.program?.name || k.address),
+          .child(name),
       )
-      .child(this.status(t, { status: st }, compact));
+      .child(this.status(t, { status: st }, view.byPriority));
   }
 
   // compact: a ! for blocked where a header already says "Needs you".
@@ -694,9 +695,24 @@ export class Agents {
 
     const allPanes = panes();
     const paneByTab = new Map();
+    const subTabNames = new Map();
+    const autoNames = shared("better-tabs.names") ?? {};
     for (const tab of spaces().flatMap((s) => s.tabs)) {
       const p = lead(tab, allPanes);
-      if (p) paneByTab.set(tab.id, p);
+      if (!p) continue;
+      paneByTab.set(tab.id, p);
+      const record = autoNames[tab.id];
+      // A tab follows its first agent pane. Use the visible name only when cfb-tabs
+      // set it from that pane's title, excluding its program-name fallback.
+      if (
+        p.program?.agent &&
+        tab.named &&
+        tab.name &&
+        tab.name !== p.program.name &&
+        (tab.name === record?.auto || tab.name === record?.pending)
+      ) {
+        subTabNames.set(p.terminal, tab.name);
+      }
     }
     const tabCounts = new Map();
     for (const a of shown) tabCounts.set(a.tab, (tabCounts.get(a.tab) ?? 0) + 1);
@@ -718,6 +734,7 @@ export class Agents {
       shown: focused()?.agent,
       list,
       label,
+      subTabNames,
       groups: this.makeGroups(ownPins, rest, groupOf, byPriority, urgency),
     };
   }
@@ -840,7 +857,7 @@ export class Agents {
     const subs = this.tree(view.all, a.address);
     const row = this.agentRow(a, subs, view, t);
     if (this.folded.has(a.address)) return [row];
-    return [row, ...subs.map((s) => this.subRow(t, s, view.shown, view.byPriority))];
+    return [row, ...subs.map((s) => this.subRow(t, s, view))];
   }
 
   railGroupRows(group, index, view, t) {
