@@ -145,6 +145,20 @@ function icon(p, size, color) {
     : image(p.icon).w(size).h(size).flex_none();
 }
 
+function agentRowSurface(t, focused, radius = 8) {
+  const row = h_flex().rounded(radius);
+  if (!focused) return row.hover((s) => s.bg(t.hover));
+
+  const tintable = /^#[0-9a-f]{6}$/i.test(t.accent);
+  const background = tintable ? t.accent + "48" : t.selected;
+  const outline = tintable ? t.accent + "d9" : t.accent;
+  // The focus outline stays out of the row's layout, including on the narrow rail.
+  return row.relative().bg(background).child(
+    div().absolute().top(0).right(0).bottom(0).left(0)
+      .rounded(radius).border_1().border_color(outline),
+  );
+}
+
 // What a row calls an agent: its tab's title, or failing that its own.
 function agentLabel(paneByTab = new Map(), tabCounts = new Map()) {
   const allSpaces = spaces();
@@ -350,18 +364,15 @@ export class Agents {
     const pic = icon(k.program, 14, t.foreground);
     const on = k.address === view.shown;
     const name = view.subTabNames.get(k.address) || k.name || k.template || k.program?.name || k.address;
-    return h_flex()
+    return agentRowSurface(t, on)
       .id(`sub-${k.address}`)
       .pl(39)
       .pr(8)
-      .rounded(8)
       .h(26)
       .flex_none()
       .gap(0)
       .items_center()
       .text_size(12.5)
-      .when(on, (el) => el.bg(t.raised))
-      .hover((s) => s.bg(t.hover))
       .on_click(() =>
         this.listed.has(k.address)
           ? run("pane.focus", { terminal: k.address })
@@ -904,18 +915,15 @@ export class Agents {
     const pic = icon(a.program, iconSize, t.foreground);
     const name = this.rowName(a, view.label(a));
     const tip = a.space_name ? `${name} · ${a.space_name}` : name;
-    return h_flex()
+    return agentRowSurface(t, a.focused, 7)
       .id(`ag-${a.address}`)
       .h(30)
       .px(tight ? 0 : 5)
       .flex_none()
-      .rounded(7)
       .items_center()
       .justify_between()
       .gap(tight ? 1 : 4)
       .cursor_pointer()
-      .when(a.focused, (el) => el.bg(t.selected))
-      .when(!a.focused, (el) => el.hover((s) => s.bg(t.hover)))
       .tooltip(tip)
       .on_mouse_down("right", () => {
         this.pressed = a;
@@ -968,17 +976,14 @@ export class Agents {
     const when = this.since(a);
     // An agent on another machine (`vps/t7`) says which.
     const machine = a.address.includes("/") ? a.address.split("/")[0] : null;
-    return h_flex()
+    return agentRowSurface(t, a.focused)
       .id(`ag-${a.address}`)
       .px(8)
       .h(30)
       .flex_none()
-      .rounded(8)
       .items_center()
       .gap(9)
-      .when(a.focused, (el) => el.bg(t.selected))
       .cursor_pointer()
-      .hover((s) => s.bg(t.hover))
       .on_hover((on, cx) => {
         if (on) this.hovered = a.address;
         else if (hovered) this.hovered = null;
