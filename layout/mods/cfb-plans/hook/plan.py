@@ -384,6 +384,9 @@ def all_plans():
 
 SUBAGENT_EVENTS = {"SubagentStart": "working", "SubagentStop": "reported"}
 SUBAGENT_FILE = ".subagents-"
+# A Claude sub-agent that never reports SubagentStart (e.g. web-fetch) stays "dispatched";
+# after this long with no news it counts as finished. Readers (main.js, ProjectHub live.rb) use the same rule.
+DISPATCH_TIMEOUT_MS = 10 * 60 * 1000
 
 
 def display_text(value, limit):
@@ -413,6 +416,10 @@ def save_subagents(key, history, changes):
         return
     now = int(time.time() * 1000)
     rows = history["subagents"]
+    for row in rows.values():
+        if row.get("status") == "dispatched" and now - row.get("updated", now) > DISPATCH_TIMEOUT_MS:
+            row["status"] = "reported"
+            row["timed_out"] = True
     for agent_id, fields in changes.items():
         row = rows.setdefault(agent_id, {})
         if not row:
@@ -484,7 +491,11 @@ def native_subagent_hook(data, key, app):
                 fields["name"] = name
             if task:
                 fields["task"] = task
-            if child not in rows:
+            if response.get("status") == "completed":
+                # A foreground run returns its result here: the child is done even if it sent no Stop.
+                if rows.get(child, {}).get("status") in (None, "dispatched", "working"):
+                    fields["status"] = "reported"
+            elif child not in rows:
                 fields["status"] = "dispatched"
             save_subagents(key, history, {child: fields})
         return True

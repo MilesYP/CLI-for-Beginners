@@ -10,6 +10,8 @@ import * as fs from "fs/promises";
 const PANEL = "plans";            // tab id in the panel-body stack
 const STALE_MS = 30 * 60 * 1000;  // a plan whose agent has gone stays visible for half an hour
 const SUBAGENT_FILE = ".subagents-";
+// Same rule as hook/plan.py DISPATCH_TIMEOUT_MS: "dispatched" with no news for 10 minutes counts as finished.
+const DISPATCH_TIMEOUT_MS = 10 * 60 * 1000;
 const SUBAGENT_STATUS = {
   working: ["Running", "working"], blocked: ["Needs you", "blocked"],
   reported: ["Reported", "done"], done: ["Done", "done"],
@@ -306,7 +308,10 @@ export default class AgentPlans extends View {
         const sameSession = history?.app !== "antigravity" || p.source !== "update_steps" || p.session === history.session;
         const native = history && sameApp && sameSession
           ? Object.entries(history.subagents).map(([id, row]) => ({
-            ...row, id: `cli-${id}`, fallback: id, app: history.app,
+            ...row,
+            status: row.status === "dispatched" && Date.now() - (row.updated ?? Date.now()) > DISPATCH_TIMEOUT_MS
+              ? "reported" : row.status,
+            id: `cli-${id}`, fallback: id, app: history.app,
             parentId: row.parent_agent_id ? `cli-${row.parent_agent_id}` : null,
           })).sort((a, b) => (a.started ?? a.updated ?? 0) - (b.started ?? b.updated ?? 0))
           : [];
