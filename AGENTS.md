@@ -7,7 +7,7 @@
 
 - **Herdr**：使用者的終端機／coding agent 桌面 app（他有時會打成 Herder）。它只讀 `~/.config/herdr-app/`，檔案一改，約 1 秒內自動套用，不用重開 app。
 - **本資料夾是原始檔**，`~/.config/herdr-app/` 裡的是安裝後的複本。**一律改這裡，再跑 `install.sh` 同步**；不要直接改 `~/.config/herdr-app/` 裡的複本，否則下次安裝會被蓋掉。
-- 本專案是**公開的獨立 git repo**（遠端 `MilesYP/CLI-for-Beginners`，分支 `main`），位置 `~/Developer/CLI-for-Beginners/`。進度不在本 repo 記錄，由維護者的 ProjectHub 工作項目 **PH-004** 管理（見 §1）。
+- 本專案是**公開的獨立 git repo**（遠端 `MilesYP/CLI-for-Beginners`，分支 `main`），位置 `~/Developer/CLI-for-Beginners/`。工作進度由 ProjectHub 的各工作項目管理（見 §1）。
 - **公開 repo，不得寫入個人資訊**：真實姓名、家目錄絕對路徑（用 `~` 或 `$HOME`）、工作專案名稱、工作畫面截圖、帳號與金額都不能進 repo；截圖只放 scratchpad，或用乾淨的示範畫面。
 - **定位**：這是使用者自己的 Herdr layout 與 mod 版本，不再跟隨任何上游 repo；版本穩定後會以此發布為他自己的 Herdr layout。線上 `origin/main` 要一直是最新、最完整的版本。
 - Herdr 官方說明：`~/.config/herdr-app/AGENTS.md`，每次 Herdr 啟動都會重寫成該版本的內容。動手前一定要先讀它的相關章節（Layouts、Keys、Commands、Mods），不要憑記憶寫 layout 欄位。
@@ -15,8 +15,8 @@
 ## 1. 開工前（維護者的 ProjectHub 規則）
 
 1. 讀 `~/Developer/ProjectHub/AGENTS.md` 與 `STATUS.md`。
-2. 進度一律透過進度 MCP（`progresshub`）或 `python -m progresshub.cli` 寫入，不手改 STATUS 檔。版面調整、更新 mod 都沿用工作項目 **PH-004**（Herdr 自訂 layout）；只有目標完全不同的新功能（例如 MCP 串接）才另開新 ID。
-3. 收到開工指令才 `claim` PH-004；已有其他負責人時保持唯讀、告訴使用者，要換手走 `takeover`。
+2. 進度一律透過進度 MCP（`progresshub`）或 `python -m progresshub.cli` 寫入，不手改 STATUS 檔。Herdr 自訂 layout（**PH-004**）已結案。新增功能、版面或 mod 異動、優化與修正，依工作範圍另開 ProjectHub 工作項目。接續同一範圍內尚未結案的工作時，沿用該項目的 ID。
+3. 收到開工指令才 `claim` 對應的工作項目；已有其他負責人時保持唯讀、告訴使用者，要換手走 `takeover`。
 4. 收尾：`checkpoint`（存檔點＋下一步）、`verify_add`／`item_state` 記錄驗證，交接時再 `release`；然後在 ProjectHub 根目錄跑 `/usr/bin/ruby tests/validate_status.rb`。
 
 ## 2. 改版面的流程
@@ -30,7 +30,7 @@
    - `herdr-app shot <路徑>.png` 截圖，實際看過畫面再回報。截圖存到 scratchpad，不進 repo（公開 repo）。發布用的 `preview.png` 必須是乾淨的示範畫面。
 5. 要讓使用者立刻看到：`herdr-app do layout.switch '{"name":"cli-for-beginners"}'`。
 6. 改了結構，就同步更新 `README.md` 的示意圖和表格；功能細節寫在 `docs/features.md`。
-7. **確認畫面正確後就 commit 並 push**（使用者 2026-12-03 同意）：在本資料夾 commit（訊息帶 [Claude]／[Codex]／[AGY]，只 add 自己改的路徑，不用 `git add -A`），通過第 4 步驗證後 `git push origin main`。不得留下未 commit 的修改就釋出 PH-004；force push、改寫歷史、新增遠端或分支仍先問。
+7. **確認畫面正確後就 commit 並 push**（使用者 2026-12-03 同意）：在本資料夾 commit（訊息帶 [Claude]／[Codex]／[AGY]，只 add 自己改的路徑，不用 `git add -A`），通過第 4 步驗證後 `git push origin main`。不得留下未 commit 的修改就釋出該工作項目；force push、改寫歷史、新增遠端或分支仍先問。
 
 **救急**：畫面壞掉時，使用者按 `Ctrl+Option+Shift+Esc` 一定會回到內建 `main`。`sh uninstall.sh` 會全部移除，並切回 `main`。
 
