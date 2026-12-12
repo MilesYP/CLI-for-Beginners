@@ -7,12 +7,81 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { spaces, agents, panes, focused, theme, run, window, keys, exec, home, shared, setShared, notify, checking, props, layout, nextCommand } from "herdr";
+import {
+  spaces,
+  agents,
+  panes,
+  terminals,
+  machines,
+  focused,
+  theme,
+  run,
+  window,
+  keys,
+  exec,
+  home,
+  appHome,
+  readTextFile,
+  writeTextFile,
+  openOverlay,
+  shared,
+  setShared,
+  notify,
+  checking,
+  props,
+  layout,
+  nextCommand,
+} from "herdr";
+import * as fs from "fs/promises";
 
 const PERM_SHARED = "herdr.permissions";
 const AGY_TITLES_SHARED = "herdr.agy-titles";
 const PREVIEW_HEAD_SHARED = "cria-file-preview.head";
+const RESTORE_PENDING_SHARED = "cfb-restore.pending-count";
 const GUARD_REL = ".config/ai-statusline/permission-guard.py";
+
+const restoreDir = () => `${appHome().replace(/\/+$/, "")}/data/cfb-restore`;
+const restoreLivePath = () => `${restoreDir()}/live-sessions.json`;
+const restoreSnapshotPath = () => `${restoreDir()}/snapshot.json`;
+const restorePendingPath = () => `${restoreDir()}/pending.json`;
+
+function normalizeCliKey(raw) {
+  const s = String(raw ?? "").toLowerCase();
+  if (s.includes("claude")) return "claude";
+  if (s.includes("codex")) return "codex";
+  if (s.includes("antigravity") || s === "agy" || s.includes("gemini")) return "agy";
+  return "";
+}
+
+function restoreKey(item) {
+  return `${item.cli || ""}:${item.session_id || ""}`;
+}
+
+async function readJsonFile(path) {
+  try {
+    const raw = await readTextFile(path);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+async function writeJsonAtomic(path, data) {
+  const text = JSON.stringify(data, null, 2) + "\n";
+  try {
+    await fs.mkdir(restoreDir(), { recursive: true }).catch(() => {});
+    const prev = await readTextFile(path);
+    if (prev === text) return;
+    await writeTextFile(path, text, prev);
+  } catch {
+    try {
+      const prev2 = await readTextFile(path);
+      if (prev2 !== text) await writeTextFile(path, text, prev2);
+    } catch {}
+  }
+}
 
 function paneFrame(node) {
   if (!node || node.hidden) return null;
@@ -52,18 +121,229 @@ export default class CustomStatus extends View {
     this.isPaneHeader = viewMode === "pane-header";
     this.hovered = false;
     this.loaded = false;
+    this.bootTime = null;
+    this.restoreBootChecked = false;
+    this.restorePrompted = false;
+    this.restoreSyncing = false;
     if (!this.isPaneHeader && !checking()) {
       this.syncFromDisk(cx);
+      this.syncRestoreSnapshot(cx);
       cx.timer.every(6000, (cx) => this.syncAgyTitles(cx));
+      cx.timer.every(5000, (cx) => this.syncRestoreSnapshot(cx));
       cx.spawn(async () => {
         for (;;) {
           const cmd = await nextCommand();
           if (cmd === "close-preview-and-panel") {
             this.closePreviewAndPanel();
+          } else if (cmd === "open-restore") {
+            this.openRestoreDialog();
           }
         }
       });
     }
+  }
+
+  openRestoreDialog() {
+    try {
+      run("mod.open", { name: "cfb-restore" });
+    } catch {
+      openOverlay({
+        mod: "cfb-restore",
+        kind: "dialog",
+        width: 620,
+        height: 540,
+        modal: true,
+      });
+    }
+  }
+
+  async resolveBootTime() {
+    if (this.bootTime) return this.bootTime;
+    try {
+      const r = await exec("sysctl", ["-n", "kern.boottime"]);
+      if (r?.code === 0 && r.stdout) {
+        const m = r.stdout.match(/sec\s*=\s*(\d+)/);
+        if (m) {
+          this.bootTime = m[1];
+          return this.bootTime;
+        }
+      }
+    } catch {}
+    return null;
+  }
+
+  collectActiveAiSessions(liveByTerm) {
+    const allSpaces = (spaces() ?? []).filter((s) => !s.machine);
+    const spaceById = new Map(allSpaces.map((s) => [s.id, s]));
+    const allPanes = panes() ?? [];
+    const paneByTerm = new Map(allPanes.filter((p) => p.terminal).map((p) => [p.terminal, p]));
+    const allTerms = terminals() ?? [];
+    const termById = new Map(allTerms.map((t) => [t.address, t]));
+    const agyTitles = shared(AGY_TITLES_SHARED) ?? {};
+
+    const out = [];
+    const seen = new Set();
+
+    for (const a of agents() ?? []) {
+      const sp = spaceById.get(a.space);
+      if (!sp) continue; // skip remote spaces
+      const term = termById.get(a.address);
+      if (term?.parent) continue; // skip sub-agents
+      const rec = liveByTerm?.[a.address];
+      if (!rec || !rec.session_id || rec.ended || !rec.interacted) continue;
+
+      const agentCli = normalizeCliKey(a.program?.key || a.app || term?.agent);
+      const recCli = normalizeCliKey(rec.cli || rec.ai);
+      if (agentCli && recCli && agentCli !== recCli) continue;
+
+      const cli = recCli || agentCli;
+      if (!cli) continue;
+      const key = `${cli}:${rec.session_id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+
+      const p = paneByTerm.get(a.address);
+      const tab = sp.tabs?.find((tb) => tb.id === a.tab);
+      const cwd = rec.cwd || p?.cwd || term?.cwd || sp.folder || "";
+      let title = rec.subject || "";
+      if (cli === "agy") {
+        const agyTitle = agyTitles.by_term?.[a.address] || (cwd && agyTitles.by_cwd?.[cwd]) || "";
+        if (agyTitle && agyTitle !== "Antigravity") title = agyTitle;
+      }
+      if (!title) {
+        const liveTitle = (p?.title || a.title || "").replace(/^[^\p{L}\p{N}\p{Ps}\p{Pi}]+/u, "").trim();
+        if (liveTitle && liveTitle !== a.address && liveTitle !== a.program?.name) {
+          title = liveTitle;
+        }
+      }
+      if (!title && tab?.named && tab.name) title = tab.name;
+
+      out.push({
+        terminal: a.address,
+        space_id: sp.id,
+        space_name: sp.name,
+        space_color: sp.color || null,
+        tab_id: a.tab,
+        tab_name: tab?.named ? tab.name : (title || tab?.name || ""),
+        title: title || rec.subject || tab?.name || "",
+        subject: rec.subject || null,
+        cli,
+        ai: rec.ai || (cli === "claude" ? "Claude" : cli === "codex" ? "Codex" : "AGY"),
+        session_id: rec.session_id,
+        cwd,
+        saved_at: Date.now(),
+      });
+    }
+    return out;
+  }
+
+  syncRestoreSnapshot(cx) {
+    if (this.restoreSyncing || checking()) return;
+    const localMachine = (machines() ?? []).find((m) => m.name === null);
+    if (localMachine && localMachine.layout === "loading") return;
+
+    this.restoreSyncing = true;
+    cx.spawn(async (cx) => {
+      try {
+        const bootTime = await this.resolveBootTime();
+        const [liveData, snapData, pendingData] = await Promise.all([
+          readJsonFile(restoreLivePath()),
+          readJsonFile(restoreSnapshotPath()),
+          readJsonFile(restorePendingPath()),
+        ]);
+
+        const liveByTerm = liveData?.by_terminal ?? {};
+        const activeNow = this.collectActiveAiSessions(liveByTerm);
+        const activeKeys = new Set(activeNow.map(restoreKey));
+
+        let pendingList = Array.isArray(pendingData?.sessions) ? pendingData.sessions : [];
+        let pendingChanged = false;
+
+        // First check after Herdr starts: detect reboot or crashed AI terminals from previous snapshot
+        if (!this.restoreBootChecked) {
+          this.restoreBootChecked = true;
+          const prevSessions = Array.isArray(snapData?.sessions) ? snapData.sessions : [];
+          const prevBoot = snapData?.boot_time || null;
+          const rebooted = Boolean(bootTime && prevBoot && prevBoot !== bootTime);
+
+          if (prevSessions.length > 0) {
+            const paneByTerm = new Map((panes() ?? []).filter((p) => p.terminal).map((p) => [p.terminal, p]));
+            const existingPendingKeys = new Set(pendingList.map(restoreKey));
+
+            for (const item of prevSessions) {
+              if (!item || !item.session_id) continue;
+              const k = restoreKey(item);
+              if (activeKeys.has(k) || existingPendingKeys.has(k)) continue;
+
+              const liveRec = item.terminal ? liveByTerm[item.terminal] : null;
+              const explicitlyEnded = Boolean(liveRec && liveRec.session_id === item.session_id && liveRec.ended);
+              if (explicitlyEnded) continue;
+
+              const p = item.terminal ? paneByTerm.get(item.terminal) : null;
+              const droppedToShell = Boolean(p && !p.program?.agent && p.program?.shell);
+
+              if (rebooted || droppedToShell) {
+                pendingList.push(item);
+                existingPendingKeys.add(k);
+                pendingChanged = true;
+              }
+            }
+          }
+        }
+
+        // Prune any pending session that is already running now
+        const filteredPending = pendingList.filter((item) => item && item.session_id && !activeKeys.has(restoreKey(item)));
+        if (filteredPending.length !== pendingList.length) {
+          pendingList = filteredPending;
+          pendingChanged = true;
+        }
+
+        if (pendingChanged) {
+          await writeJsonAtomic(restorePendingPath(), {
+            version: 1,
+            updated_at: Date.now(),
+            sessions: pendingList,
+          });
+        }
+
+        if (Number(shared(RESTORE_PENDING_SHARED) ?? 0) !== pendingList.length) {
+          setShared(RESTORE_PENDING_SHARED, pendingList.length);
+          cx.notify();
+        }
+
+        // Auto-open dialog once on startup when pending sessions exist
+        if (pendingList.length > 0 && !this.restorePrompted) {
+          this.restorePrompted = true;
+          this.openRestoreDialog();
+        }
+
+        // Update active snapshot, guarding against shutdown wipeout:
+        // if we previously had active sessions in this same boot and suddenly see 0,
+        // only clear when every previous session has explicitly ended.
+        const prevSessions = Array.isArray(snapData?.sessions) ? snapData.sessions : [];
+        const sameBoot = !bootTime || !snapData?.boot_time || snapData.boot_time === bootTime;
+        const allPrevEnded = prevSessions.every((item) => {
+          const rec = item?.terminal ? liveByTerm[item.terminal] : null;
+          return Boolean(rec && rec.session_id === item.session_id && rec.ended);
+        });
+        const allowWriteSnapshot = activeNow.length > 0 || !sameBoot || prevSessions.length === 0 || allPrevEnded;
+
+        if (allowWriteSnapshot) {
+          const prevSig = JSON.stringify(prevSessions.map((x) => [x.terminal, x.cli, x.session_id, x.space_id, x.tab_name, x.title, x.cwd]));
+          const nextSig = JSON.stringify(activeNow.map((x) => [x.terminal, x.cli, x.session_id, x.space_id, x.tab_name, x.title, x.cwd]));
+          if (prevSig !== nextSig || snapData?.boot_time !== bootTime) {
+            await writeJsonAtomic(restoreSnapshotPath(), {
+              version: 1,
+              boot_time: bootTime,
+              updated_at: Date.now(),
+              sessions: activeNow,
+            });
+          }
+        }
+      } finally {
+        this.restoreSyncing = false;
+      }
+    });
   }
 
   closePreviewAndPanel() {
@@ -323,6 +603,7 @@ export default class CustomStatus extends View {
     const needs = list.filter((a) => a.status === "blocked").length;
     const target = this.activeTarget();
     const activeMode = this.currentMode(target);
+    const pendingRestore = Number(shared(RESTORE_PENDING_SHARED) ?? 0);
     const label = (icon, text) => h_flex().gap(6).items_center().child(svg(`mods/workspace-chrome/${icon}.svg`).size(13)).child(text);
 
     return h_flex().id("custom-status-bar").size_full().px(14).gap(14).items_center().bg(t.chrome).border_t(1).border_color(t.border).text_size(11.8).text_color(t.muted)
@@ -331,6 +612,26 @@ export default class CustomStatus extends View {
       .child(h_flex().gap(6).items_center().child(div().size(6).rounded(3).bg(t.dim)).child(`${list.length} ${list.length === 1 ? "agent" : "agents"}`)
         .when(needs > 0, (el) => el.child(div().text_color(t.blocked).child(`· ${needs} ${needs === 1 ? "needs" : "need"} you`))))
       .child(div().flex_1())
+      .when(pendingRestore > 0, (el) =>
+        el.child(
+          div()
+            .id("restore-sessions-badge")
+            .h(22)
+            .px(8)
+            .flex()
+            .items_center()
+            .rounded(6)
+            .bg(t.accent)
+            .text_color(t.accent_foreground || "#ffffff")
+            .text_size(11)
+            .font_semibold()
+            .cursor_pointer()
+            .hover((s) => s.opacity(0.9))
+            .tooltip("點擊開啟上次重開機前的 AI Session 恢復清單")
+            .on_click(() => this.openRestoreDialog())
+            .child(`↻ 恢復對話 (${pendingRestore})`)
+        )
+      )
       .child(h_flex().id("perm-switch-group").gap(4).items_center().px(5).py(2).rounded(6).bg(t.surface).border_1().border_color(t.border)
         .child(div().px(4).text_size(11).text_color(t.dim).child(`權限 (${target.name || "當前"}):`))
         .children(OPTIONS.map((opt) => {

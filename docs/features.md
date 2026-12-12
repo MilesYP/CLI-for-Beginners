@@ -62,6 +62,10 @@
     - **AI Agent 通知改送 macOS 右上角系統通知**（需 `brew install terminal-notifier`，未安裝時自動降級 `osascript`）：執行一次 `sh ~/.config/herdr-app/mods/cfb-toast/setup-ai-notifiers.sh` 可在 `~/Applications/` 建立 3 個輕量 AI 通知包裝 App（`Herdr-Claude.app`、`Herdr-Codex.app`、`Herdr-Antigravity.app`），讓通知**左側大圖示直接顯示對應 AI**、**右側動態顯示該 Space 的同色方塊與首字**；文字採分級排版（粗體空間原名 ＋ 細體 `┗▸ Session 主題` ＋ 需要做什麼：`⚠️ 需要確認`／`✅ 已完成`／`❌ 發生錯誤`），**點擊通知直接喚起 Herdr 並跳轉到該 Session**。
     - **防誤報過濾**：正在檢視該終端機、狀態已為 `idle`、狀態變更超過 90 秒（舊 session 重連／重繪觸發）或同一 `(status, since/turn)` 已通知過時，靜默吞掉不跳通知也不出聲（建議將 `~/.config/herdr-app/settings.json` 的 `sounds.enabled` 設為 `false`，由 `cfb-toast` 在通過過濾後才播提示音）。
     - **一般操作回饋**（例如複製路徑、刪除檔案、錯誤與機器登入提示）維持原本 Herdr 視窗內小卡。
+- **重開機後恢復關機前的 AI Session（`layout/mods/cfb-restore/` ＋ `cfb-status`，2026-12-12）**：
+  - 平時由 `cfb-status` 定時比對目前 Herdr 執行中的 AI 分頁與 `~/.config/herdr-app/data/cfb-restore/live-sessions.json`（只收錄已實際互動過、尚未正常結束的 Claude／Codex／AGY 對話；剛開 CLI 還沒互動的不列入），寫入 `snapshot.json` 並記錄系統開機時間（`kern.boottime`），同時在異常全數斷線時保留上次快照、防止關機瞬間被清空。
+  - 重開機或 Herdr 異常重啟後，自動偵測未恢復的 AI Session 並彈出置中視窗（依空間分組、可全選／單選、略過已開啟的對話）；點擊「恢復已勾選」時，優先復用原本已退回空白 shell 的分頁直接執行 resume，找不到原分頁或已被佔用時才在原空間開新分頁。失敗項目會保留在清單供單獨重試或複製恢復指令。
+  - 按「稍後再說」關閉彈窗後，底部狀態列右側會顯示 `↻ 恢復對話 (N)` 膠囊按鈕，可隨時點開或執行 `herdr-app do mod.open '{"name":"cfb-restore"}'` 重新開啟。
 - **左側 Agent 列右鍵選單「恢復成未讀樣式（藍點）」（`layout/mods/cfb-sidebar/views/agents.js`）**：
   - 在左側 `Agents` 清單中對任一 Agent 按**滑鼠右鍵**會彈出下拉選單，可點選 **`標記為未讀（顯示藍點）`** 將已讀的空心灰圓環恢復為未讀實心藍點與亮白標題（並提供 **`標記為已讀（清除藍點）`** 與 **`釘選到最上方 / 取消釘選`**）；下次左鍵點擊該 Agent 查看對話時會自動恢復為已讀。
 - **左側 Agent 釘選改為空間內置頂（`layout/mods/cfb-sidebar/views/agents.js`，2026-12-03）**：
