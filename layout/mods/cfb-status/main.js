@@ -205,10 +205,13 @@ export default class CustomStatus extends View {
       const p = paneByTerm.get(a.address);
       const tab = sp.tabs?.find((tb) => tb.id === a.tab);
       const cwd = rec.cwd || p?.cwd || term?.cwd || sp.folder || "";
-      let title = rec.subject || "";
+      let title = "";
       if (cli === "agy") {
         const agyTitle = agyTitles.by_term?.[a.address] || (cwd && agyTitles.by_cwd?.[cwd]) || "";
         if (agyTitle && agyTitle !== "Antigravity") title = agyTitle;
+      }
+      if (!title && tab?.named && tab.name && tab.name !== a.program?.name) {
+        title = tab.name;
       }
       if (!title) {
         const liveTitle = (p?.title || a.title || "").replace(/^[^\p{L}\p{N}\p{Ps}\p{Pi}]+/u, "").trim();
@@ -216,7 +219,7 @@ export default class CustomStatus extends View {
           title = liveTitle;
         }
       }
-      if (!title && tab?.named && tab.name) title = tab.name;
+      if (!title) title = rec.subject || tab?.name || "";
 
       out.push({
         terminal: a.address,

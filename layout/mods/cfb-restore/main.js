@@ -125,43 +125,43 @@ export default class SessionRestoreDialog extends View {
     }
   }
 
-  async load(cx) {
+  load(cx) {
     this.loading = true;
-    cx.notify();
+    cx.spawn(async (cx) => {
+      const [pendingData, liveData] = await Promise.all([
+        readJsonSafe(pendingPath()),
+        readJsonSafe(livePath()),
+      ]);
 
-    const [pendingData, liveData] = await Promise.all([
-      readJsonSafe(pendingPath()),
-      readJsonSafe(livePath()),
-    ]);
-
-    const activeTermIds = new Set((agents() ?? []).map((a) => a.address));
-    const liveIds = new Set();
-    const byTerm = liveData?.by_terminal ?? {};
-    for (const [termId, rec] of Object.entries(byTerm)) {
-      if (rec && !rec.ended && rec.session_id && activeTermIds.has(termId)) {
-        liveIds.add(`${rec.cli || ""}:${rec.session_id}`);
+      const activeTermIds = new Set((agents() ?? []).map((a) => a.address));
+      const liveIds = new Set();
+      const byTerm = liveData?.by_terminal ?? {};
+      for (const [termId, rec] of Object.entries(byTerm)) {
+        if (rec && !rec.ended && rec.session_id && activeTermIds.has(termId)) {
+          liveIds.add(`${rec.cli || ""}:${rec.session_id}`);
+        }
       }
-    }
-    this.liveSessionIds = liveIds;
+      this.liveSessionIds = liveIds;
 
-    const rawList = Array.isArray(pendingData?.sessions) ? pendingData.sessions : [];
-    // Filter out sessions that are already running or missing session_id
-    const filtered = rawList.filter((item) => {
-      if (!item || !item.session_id || !resumeArgv(item)) return false;
-      if (liveIds.has(sessionKey(item))) return false;
-      return true;
+      const rawList = Array.isArray(pendingData?.sessions) ? pendingData.sessions : [];
+      // Filter out sessions that are already running or missing session_id
+      const filtered = rawList.filter((item) => {
+        if (!item || !item.session_id || !resumeArgv(item)) return false;
+        if (liveIds.has(sessionKey(item))) return false;
+        return true;
+      });
+
+      if (filtered.length !== rawList.length) {
+        await writePendingFile(filtered);
+      } else {
+        setShared(PENDING_SHARED, filtered.length);
+      }
+
+      this.items = filtered;
+      this.selected = new Set(filtered.map(sessionKey));
+      this.loading = false;
+      cx.notify();
     });
-
-    if (filtered.length !== rawList.length) {
-      await writePendingFile(filtered);
-    } else {
-      setShared(PENDING_SHARED, filtered.length);
-    }
-
-    this.items = filtered;
-    this.selected = new Set(filtered.map(sessionKey));
-    this.loading = false;
-    cx.notify();
   }
 
   canReusePane(item) {
@@ -208,14 +208,18 @@ export default class SessionRestoreDialog extends View {
     cx.notify();
   }
 
-  async clearAll(cx) {
+  clearAll(cx) {
     if (this.restoring) return;
+    const overlayId = props()?.overlay;
     this.items = [];
     this.selected.clear();
     this.errors.clear();
-    await writePendingFile([]);
     cx.notify();
-    if (props()?.overlay) closeOverlay(props().overlay);
+    cx.spawn(async (cx) => {
+      await writePendingFile([]);
+      cx.notify();
+      if (overlayId) closeOverlay(overlayId);
+    });
   }
 
   async restoreOne(item) {
@@ -282,61 +286,69 @@ export default class SessionRestoreDialog extends View {
     }
   }
 
-  async restoreSelected(cx, singleKey = null) {
+  restoreSelected(cx, singleKey = null) {
     if (this.restoring) return;
     const targets = singleKey
       ? this.items.filter((x) => sessionKey(x) === singleKey)
       : this.items.filter((x) => this.selected.has(sessionKey(x)));
     if (targets.length === 0) return;
 
+    const overlayId = props()?.overlay;
     this.restoring = true;
-    let okCount = 0;
-    let failCount = 0;
-    const succeededKeys = new Set();
-
-    for (let i = 0; i < targets.length; i += 1) {
-      const item = targets[i];
-      const key = sessionKey(item);
-      this.progressText = `正在恢復 (${i + 1}/${targets.length})…`;
-      cx.notify();
-
-      const result = await this.restoreOne(item);
-      if (result.ok) {
-        okCount += 1;
-        succeededKeys.add(key);
-        this.errors.delete(key);
-      } else {
-        failCount += 1;
-        this.errors.set(key, result.error || "恢復失敗");
-      }
-    }
-
-    this.items = this.items.filter((x) => !succeededKeys.has(sessionKey(x)));
-    for (const key of succeededKeys) this.selected.delete(key);
-    await writePendingFile(this.items);
-
-    this.restoring = false;
-    this.progressText = "";
+    this.progressText = `正在恢復 (0/${targets.length})…`;
     cx.notify();
 
-    if (failCount === 0 && okCount > 0) {
-      notify({
-        title: `已恢復 ${okCount} 個 AI Session`,
-        body: this.items.length > 0 ? `尚有 ${this.items.length} 個未恢復，可隨時從狀態列開啟。` : "全部已恢復至原本的空間。",
-        level: "success",
-        timeout: 3200,
-      });
-      if (this.items.length === 0 && props()?.overlay) {
-        closeOverlay(props().overlay);
+    cx.spawn(async (cx) => {
+      let okCount = 0;
+      let failCount = 0;
+      const succeededKeys = new Set();
+
+      try {
+        for (let i = 0; i < targets.length; i += 1) {
+          const item = targets[i];
+          const key = sessionKey(item);
+          this.progressText = `正在恢復 (${i + 1}/${targets.length})…`;
+          cx.notify();
+
+          const result = await this.restoreOne(item);
+          if (result.ok) {
+            okCount += 1;
+            succeededKeys.add(key);
+            this.errors.delete(key);
+          } else {
+            failCount += 1;
+            this.errors.set(key, result.error || "恢復失敗");
+          }
+        }
+
+        this.items = this.items.filter((x) => !succeededKeys.has(sessionKey(x)));
+        for (const key of succeededKeys) this.selected.delete(key);
+        await writePendingFile(this.items);
+      } finally {
+        this.restoring = false;
+        this.progressText = "";
+        cx.notify();
       }
-    } else if (failCount > 0) {
-      notify({
-        title: `恢復完成：成功 ${okCount}、失敗 ${failCount}`,
-        body: "失敗的項目已保留在清單，可單獨重試或複製指令。",
-        level: "warning",
-        timeout: 4000,
-      });
-    }
+
+      if (failCount === 0 && okCount > 0) {
+        notify({
+          title: `已恢復 ${okCount} 個 AI Session`,
+          body: this.items.length > 0 ? `尚有 ${this.items.length} 個未恢復，可隨時從狀態列開啟。` : "全部已恢復至原本的空間。",
+          level: "success",
+          timeout: 3200,
+        });
+        if (this.items.length === 0 && overlayId) {
+          closeOverlay(overlayId);
+        }
+      } else if (failCount > 0) {
+        notify({
+          title: `恢復完成：成功 ${okCount}、失敗 ${failCount}`,
+          body: "失敗的項目已保留在清單，可單獨重試或複製指令。",
+          level: "warning",
+          timeout: 4000,
+        });
+      }
+    });
   }
 
   groupBySpace() {
@@ -380,7 +392,7 @@ export default class SessionRestoreDialog extends View {
       .border_color(err ? t.blocked : checked ? t.accent : t.border)
       .cursor_pointer()
       .hover((s) => s.bg(t.hover))
-      .on_click(() => this.toggleItem(key, cx))
+      .on_click((_e, cx) => this.toggleItem(key, cx))
       .child(
         h_flex()
           .gap(8)
@@ -571,7 +583,7 @@ export default class SessionRestoreDialog extends View {
                 .gap(8)
                 .items_center()
                 .cursor_pointer()
-                .on_click(() => this.toggleAll(cx))
+                .on_click((_e, cx) => this.toggleAll(cx))
                 .child(
                   div()
                     .size(15)
@@ -600,7 +612,7 @@ export default class SessionRestoreDialog extends View {
                 .text_color(t.muted)
                 .cursor_pointer()
                 .hover((s) => s.bg(t.hover).text_color(t.blocked))
-                .on_click(() => this.clearAll(cx))
+                .on_click((_e, cx) => this.clearAll(cx))
                 .child("清除清單")
             )
         )
@@ -685,7 +697,7 @@ export default class SessionRestoreDialog extends View {
                 .text_size(12)
                 .font_semibold()
                 .when(picked > 0 && !this.restoring, (btn) =>
-                  btn.cursor_pointer().hover((s) => s.opacity(0.92)).on_click(() => this.restoreSelected(cx))
+                  btn.cursor_pointer().hover((s) => s.opacity(0.92)).on_click((_e, cx) => this.restoreSelected(cx))
                 )
                 .child(this.restoring ? "恢復中…" : `恢復已勾選 (${picked})`)
             )
