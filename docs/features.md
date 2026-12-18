@@ -15,7 +15,7 @@
 
 ## 已客製化功能與操作速查（防遺失紀錄）
 
-這套設定的原始碼全部保存在本資料夾（`~/Developer/CLI-for-Beginners/`）。Herdr App 升級時只會重寫它自己的內建 `main` layout 與內建 mod，**不會覆蓋 `cli-for-beginners` 與自訂 mod**；就算換電腦或重置設定，只要跑一次 `sh install.sh` 就能 100% 還原。
+這套設定的原始碼全部保存在本資料夾（`~/Developer/CLI-for-Beginners/`）。Herdr App 升級時只會重寫它自己的內建 `main` layout 與內建 mod，**不會覆蓋 `cli-for-beginners` 與自訂 mod**；就算換電腦或重置設定，只要跑一次 `sh install.sh` 就能還原介面；要接回 Claude／Codex／agy，再跑一次 `sh install-agents.sh`（逐項詢問）。
 
 ### 1. 並排預覽與右側 Files 自動跟隨目錄（`cfb-preview` ＋ `cfb-files`）
 - **預設並排、不蓋住對話框**：
@@ -33,7 +33,7 @@
   - 優先順序：手動選的資料夾 → 開著的預覽圖所在資料夾 → agent 最後寫檔的資料夾 → 專案根目錄。
   - **停住**：在 `Files` 點資料夾、麵包屑、`↑` 或 `⌂` 後就停在那裡，標題列出現橘色 **「已停住」**。按一次 **`Esc`**、點「已停住」，或焦點離開 `Files`（例如點回終端機）就恢復跟隨。停住時第一次按 `Esc` 只恢復跟隨，不會關掉面板。
   - **三段式 `Esc`（`cfb-tabs` ＋ `cfb-preview` ＋ `cfb-files` ＋ `keys.json`）**：同時開啟預覽窗格與右側面板時，按 `Esc` 依序先關閉預覽窗格 → 再收起右側面板 → 最後才送出原生 `Esc` 給終端機（中斷 agent）。
-  - Claude 與 AGY 每個工具都經過守門 hook。Codex 另外在 `~/.codex/config.toml` 檔尾加一段 `apply_patch` 改檔後的 hook（`# >>> permission-guard activity` 標記區塊，`install.sh` 重跑不會重複），所以三套 CLI 改檔都會記到。放檔尾是因為 Codex 依位置記住已信任的 hook，插在前面會讓既有 hook 要重新信任；新加的這段第一次啟動 Codex 時要按一次信任。
+  - Claude 與 AGY 每個工具都經過守門 hook。Codex 另外在 `~/.codex/config.toml` 檔尾加一段 `apply_patch` 改檔後的 hook（`# >>> permission-guard activity` 標記區塊，由選裝的 `install-agents.sh` 加入，重跑不會重複），所以三套 CLI 改檔都會記到。放檔尾是因為 Codex 依位置記住已信任的 hook，插在前面會讓既有 hook 要重新信任；新加的這段第一次啟動 Codex 時要按一次信任。
   - 續接 Codex 對話時，寫檔紀錄使用 Agent Plans 的終端機判定，跟著目前的 Herdr 分頁。
 - **鍵盤方向鍵切圖＋觸控板兩指縮放**：
   - **鍵盤切圖**：預覽框或右側 `Files` 有焦點時，按鍵盤 **`←` / `→` / `↑` / `↓`**（或 `[` / `]`）直接切換上下一張圖片；按 **`Backspace`** 退回上一張看過的圖；點預覽框頂部 **`All` / `Media`** 可切換「全部檔案」或「只看圖片／文件／影音」。
@@ -94,7 +94,7 @@
   - 順序為 To-do → Changes → Files → Plan，四個都預設顯示（2026-12-06 起 To-do 也預設顯示）。
   - `⋮` 列出全部功能，每項前有勾選框，點一下就顯示或隱藏，選單不會關閉，可連續調整；設定依 layout 記住（`shared` 的 `better-tabs.toolbar`）。
 - **Codex 複製內容自動標色與深色主題（`cli/codex-copy-highlight.md` ＋ `cli/cli-beginner-dark.tmTheme`）**：
-  - `install.sh` 會自動安裝 `~/.codex/themes/cli-beginner-dark.tmTheme` 並將 `~/.codex/config.toml` 的 `theme` 設為 `"cli-beginner-dark"`（為多行複製區塊加上深藍底色與亮青色文字）。安裝**不會**寫入 `~/.codex/AGENTS.md`；要讓 Codex 照 `📋 ：` 標色規則回覆，請自行把 `cli/codex-copy-highlight.md` 的內容貼進自己的 Codex 規則。
+  - 執行 `sh install-agents.sh` 接上 Codex 時，會另外詢問要不要安裝 `~/.codex/themes/cli-beginner-dark.tmTheme` 並把 `~/.codex/config.toml` 的 `theme` 從 `"catppuccin-latte"` 改成 `"cli-beginner-dark"`（為多行複製區塊加上深藍底色與亮青色文字）；回答 y 才會改，`--remove` 時改回。安裝**不會**寫入 `~/.codex/AGENTS.md`；要讓 Codex 照 `📋 ：` 標色規則回覆，請自行把 `cli/codex-copy-highlight.md` 的內容貼進自己的 Codex 規則。
 - **共用彩色狀態列（`cli/`）**：
   - 統一顯示：`[模型] [目前路徑] [Context 已用百分比（達 70% 自動轉紅）] [對話標題]`，配色定義於 `cli/palette.json`。
   - **Claude Code（`~/.claude/settings.json`）**：
@@ -125,6 +125,7 @@
     - 使用 `cli/codex_statusline.py` 作為 MCP statusline provider（在 Codex 內執行 `/statusline` → 選擇 **AI 狀態列**）。
 - **Agent Plans 任務同步 Hook（`layout/mods/cfb-plans/hook/plan.py`）**：
   - 已內建在 `layout/mods/cfb-plans/hook/plan.py` 中。在 Herdr 右側 **Plan** 面板點右上角 `⚙` → 按下 Claude Code 或 Codex 的 **Connect**，面板就會自動幫你把 `plan.py` 掛進 `~/.claude/settings.json` 的 `hooks`（或 `~/.codex/config.toml`），即時同步 Agent 的 TodoWrite / Plan 進度。
+  - **注意**：接上 Claude Code 或 Codex 後，每則訊息都會附加一段英文指示，請 AI 把工作步驟發佈到 Plan 面板，AI 的回覆節奏會因此改變。不想要時再按一次 Connect 即可移除。
 - **Claude Credit 剩餘額度設定（`layout/mods/cfb-usage/api-cost.py`）**：
   - 計算邏輯已內建於 `layout/mods/cfb-usage/api-cost.py` 與 `main.js`。
   - 欲初始化或校準你的 Claude 預付額度基準點，將 `cli/claude-credit.example.json` 複製為 `~/.cache/over9k/usage/claude-credit.json` 並填入當下餘額與時間：

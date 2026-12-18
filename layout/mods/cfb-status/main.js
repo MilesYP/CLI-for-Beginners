@@ -735,10 +735,24 @@ export default class CustomStatus extends View {
     return key ? `${key}  commands` : "commands";
   }
 
+  // Is the permission hook installed (sh install-agents.sh)? Checked at most every 30 s.
+  checkGuard(cx) {
+    const now = Date.now();
+    if (this.guardCheckedAt && now - this.guardCheckedAt < 30000) return;
+    this.guardCheckedAt = now;
+    // readTextFile only reaches Herdr's own folders, so ask the shell.
+    cx.spawn(async (cx) => {
+      const r = await exec("sh", ["-c", 'test -f "$1"', "guard", `${home()}/${GUARD_REL}`]).catch(() => null);
+      const ready = r ? r.code === 0 : this.guardReady;
+      if (ready !== this.guardReady) { this.guardReady = ready; cx.notify(); }
+    });
+  }
+
   render(cx) {
     if (this.isPaneHeader || props()?.view === "pane-header") {
       return this.renderPaneHeader();
     }
+    this.checkGuard(cx);
     const t = theme();
     const space = spaces().find((s) => s.active);
     const list = agents();
@@ -774,7 +788,11 @@ export default class CustomStatus extends View {
             .child(`↻ 恢復對話 (${pendingRestore})`)
         )
       )
-      .child(h_flex().id("perm-switch-group").gap(4).items_center().px(5).py(2).rounded(6).bg(t.surface).border_1().border_color(t.border)
+      .when(this.guardReady === false, (el) => el.child(
+        div().id("perm-switch-off").px(8).py(2).rounded(6).border_1().border_color(t.border).text_size(11).text_color(t.dim)
+          .tooltip("權限開關還沒接到 Claude／Codex／agy。\n在 CLI-for-Beginners 資料夾執行 sh install-agents.sh（會逐項詢問）後即可使用。")
+          .child("權限開關：未接上 agent")))
+      .when(this.guardReady !== false, (el) => el.child(h_flex().id("perm-switch-group").gap(4).items_center().px(5).py(2).rounded(6).bg(t.surface).border_1().border_color(t.border)
         .child(div().px(4).text_size(11).text_color(t.dim).child(`權限 (${target.name || "當前"}):`))
         .children(OPTIONS.map((opt) => {
           const on = activeMode === opt.id;
@@ -786,7 +804,7 @@ export default class CustomStatus extends View {
             .tooltip(opt.tip)
             .on_click((_e, cx) => this.selectMode(opt.id, target, cx))
             .child(opt.label);
-        })))
+        }))))
       .child(div().id("palette").text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.foreground)).on_click(() => run("app.palette")).child(this.hint()));
   }
 }

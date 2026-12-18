@@ -3,7 +3,7 @@
 給 **Claude Code**、**Antigravity（`agy`）**、**OpenAI Codex** 新手用的 Herdr 版面：左側空間與 Agent 清單、左下三套 AI 用量、右側 Files／Changes／Plan 面板、底部三段權限開關。
 
 - `layout/`：Herdr 版面本體（layout 與 mod），照 herdr.dev 的分享格式整理。
-- `cli/`：三套 CLI 這一側的設定（狀態列、權限守門 hook、用量快取、AGY 標題）。Plan、用量、權限開關、AGY 分頁標題要靠它們才會動。
+- `cli/`：三套 CLI 這一側的設定（狀態列、權限守門 hook、用量快取、AGY 標題）。**選裝**：只有執行 `install-agents.sh` 並逐項同意後才會接上；底部權限開關、Claude／Gemini 用量、AGY 分頁標題要靠它們才會動。
 - 功能細節與操作說明：[docs/features.md](docs/features.md)。
 
 ## 長相
@@ -62,13 +62,33 @@ layout 由 Herdr 0.1.16 內建 `main` 改出，版面檔位於 `layout/layouts/c
 
 ## 安裝、切換、移除
 
+安裝分兩步。第一步只裝介面，不會碰任何 AI 工具的設定；第二步是選裝，用幾套 AI 就接幾套，每一項都會先問你。
+
 ```sh
 cd ~/Developer/CLI-for-Beginners
-sh install.sh                 # 安裝或更新（可重複執行；舊版先備份到 backups/<時間>/）
-sh install.sh --no-statusline # 只裝版面，不碰三套 CLI 設定
-sh install.sh --permission-only # 只更新權限判定與 Codex 狀態列提供者
-sh uninstall.sh               # 切回 main 並移除；資料檔保留
+sh install.sh                     # 1. 安裝或更新介面（可重複執行；舊版先備份到 backups/<時間>/）
+sh install-agents.sh --dry-run    # 先看看第 2 步會改哪些檔案（不會改任何東西）
+sh install-agents.sh              # 2. 選裝：逐項詢問要接哪些 AI，回答 y 才改
+sh install-agents.sh --remove     # 拔除第 2 步接上的設定，還原原檔
+sh uninstall.sh                   # 切回 main 並移除介面；資料檔保留
 ```
+
+### 安裝會動到哪些檔案
+
+| 步驟 | 會改的地方 | 什麼時候改 |
+|---|---|---|
+| `install.sh` | `~/.config/herdr-app/mods/cfb-*`、`~/.config/herdr-app/layouts/cli-for-beginners.json` | 每次執行 |
+| `install-agents.sh` 共用 | `~/.config/ai-statusline/`（狀態列、權限判定腳本） | 你同意接上任何一套 AI 時；已存在且內容不同的檔案會再問一次 |
+| Claude Code | `~/.claude/settings.json` 加一個 PreToolUse hook；新增 `~/.claude/herdr-usage-cache.sh`；`~/.claude/statusline-cat.sh` 結尾加兩行（有這個檔才加） | 回答 y |
+| Codex | `~/.codex/config.toml` 結尾加兩段有標記的 hook 區塊；深色主題另外詢問 | 回答 y |
+| Antigravity | `~/.gemini/config/hooks.json` 加 `permission-guard`；`~/.gemini/antigravity-cli/` 的 `statusline.sh`、`title.sh`、`herdr-usage-cache.sh` | 回答 y |
+| Plan 面板 Connect | Claude／Codex／agy 的 hook 設定（每則訊息會附加「把步驟發佈到 Plan」的指示） | 你在 Plan 面板按 Connect |
+
+- **永遠不會改**：`~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md`、`~/.gemini/GEMINI.md` 這類規則檔，以及各 AI 的對話紀錄與記憶。
+- **原檔保留**：`install-agents.sh` 第一次改某個檔案前，會把原檔存進 `backups/original/`，不會被輪替刪掉。`--remove` 只拿掉本工具加入的部分，你之後自己改的設定不受影響。
+- **權限開關的預設模式**：第一次接上時會讓你選（建議「🚧 刪改才問」）。之後可在底部狀態列隨時切換。
+- 沒跑第 2 步時，底部狀態列會顯示「權限開關：未接上 agent」，其他面板照常使用。
+- 2026-12-18 之前的版本會在 `install.sh` 直接接上三套 AI。裝過舊版、想恢復原狀的話，執行 `sh install-agents.sh --remove`。
 
 切換 layout：Herdr 裡按 `Cmd+Shift+L`。卡住時按 `Ctrl+Option+Shift+Esc` 會回到預設 `main`。
 
@@ -99,7 +119,8 @@ sh uninstall.sh               # 切回 main 並移除；資料檔保留
 CLI-for-Beginners/
   README.md                 本檔（給人看）
   AGENTS.md / CLAUDE.md     給 AI 的維護規則（CLAUDE.md 只是入口）
-  install.sh / uninstall.sh 安裝與移除（install.sh 只保留最近 2 份備份）
+  install.sh / uninstall.sh 安裝與移除介面（只動 ~/.config/herdr-app；只保留最近 2 份備份）
+  install-agents.sh         選裝：逐項詢問後接上 Claude／Codex／agy，--remove 拔除
   layout/
     layouts/cli-for-beginners.json  Herdr 版面
     mods/<11 個 mod>/       版面用到的 mod 與 LICENSE-*
@@ -116,5 +137,5 @@ CLI-for-Beginners/
     claude-credit.example.json  Claude Credit 額度基準檔範本
     programs.json           Herdr 啟動 Codex 的參數
   docs/features.md          各項客製功能與面板注意事項
-  backups/                  安裝前的本機備份（不上傳）
+  backups/                  安裝前的本機備份（不上傳）；original/ 是 install-agents.sh 改動前的原檔，永久保留
 ```

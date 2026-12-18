@@ -268,7 +268,7 @@ export default class AgentPlans extends View {
             icon: `mods/cfb-plans/${old ? "refresh" : on ? "check" : "plug"}.svg`,
             iconColor: old ? t.working : on ? t.done : t.dim,
             label, spin: this.busy === id,
-            tooltip: old ? `Update Agent Plans hooks in ${label}` : on ? `Disconnect ${label}` : `Add Agent Plans hooks to ${label}`,
+            tooltip: old ? `Update Agent Plans hooks in ${label}` : on ? `Disconnect ${label}` : `Add Agent Plans hooks to ${label}.\nThis edits ${label}'s settings${id === "agy" ? "" : " and adds a short note to each message asking the agent to publish its steps here, which changes how it replies"}. Click again to remove.`,
             onClick: (_e, cx) => {
               if (this.busy) return;
               this.busy = id;

@@ -12,6 +12,9 @@ Usage:
   permission-guard.py get [terminal_id] [cwd]
   permission-guard.py set <ask|safe|full> [terminal_id] [cwd]
   permission-guard.py hook <claude|agy|codex-pre|codex-perm|activity>   (reads hook JSON from stdin)
+  permission-guard.py connect [src_dir] [--agents claude,codex,agy] [--codex-theme] [--default MODE]
+  permission-guard.py disconnect [--agents claude,codex,agy] [--codex-theme]
+  permission-guard.py hooks-status
 """
 
 import glob
@@ -508,15 +511,23 @@ def handle_hook(client):
     print("{}")
 
 
-def connect_hooks(repo_statusline_dir=None):
-    """Connect PreToolUse / PermissionRequest hooks for Claude Code, agy, and Codex,
-    and install the Codex dark theme (never touches ~/.codex/AGENTS.md)."""
+ALL_AGENTS = ("claude", "codex", "agy")
+CODEX_BLOCKS = (
+    ("# >>> permission-guard (Herdr Permission Switch)", "# <<< permission-guard"),
+    ("# >>> permission-guard activity (Herdr Files follows Codex)", "# <<< permission-guard activity"),
+)
+
+
+def connect_hooks(repo_statusline_dir=None, agents=ALL_AGENTS, codex_theme=False):
+    """Connect PreToolUse / PermissionRequest hooks for the chosen agents (claude, codex, agy).
+    The Codex dark theme is only installed when codex_theme is True. Never touches
+    ~/.codex/AGENTS.md, ~/.gemini/GEMINI.md or any other rules file."""
     home = os.path.expanduser("~")
     guard_cmd = f'python3 "{home}/.config/ai-statusline/permission-guard.py" hook'
 
     # 1. Claude Code (~/.claude/settings.json)
     claude_cfg = os.path.join(home, ".claude", "settings.json")
-    if os.path.isfile(claude_cfg):
+    if "claude" in agents and os.path.isfile(claude_cfg):
         try:
             with open(claude_cfg, "r", encoding="utf-8") as f:
                 data = json.load(f)
@@ -548,6 +559,8 @@ def connect_hooks(repo_statusline_dir=None):
     # 2. Antigravity CLI agy (~/.gemini/config/hooks.json)
     agy_hooks_path = os.path.join(home, ".gemini", "config", "hooks.json")
     try:
+        if "agy" not in agents:
+            raise StopIteration
         os.makedirs(os.path.dirname(agy_hooks_path), exist_ok=True)
         agy_data = {}
         if os.path.isfile(agy_hooks_path):
@@ -573,13 +586,15 @@ def connect_hooks(repo_statusline_dir=None):
         with open(agy_hooks_path, "w", encoding="utf-8") as f:
             json.dump(agy_data, f, ensure_ascii=False, indent=2)
             f.write("\n")
+    except StopIteration:
+        pass
     except Exception as e:
         sys.stderr.write(f"[permission-guard] agy hooks error: {e}\n")
 
     # 3. Codex CLI (~/.codex/config.toml, ~/.codex/themes/cli-beginner-dark.tmTheme, ~/.codex/AGENTS.md)
     codex_dir = os.path.join(home, ".codex")
-    if os.path.isdir(codex_dir):
-        if repo_statusline_dir:
+    if "codex" in agents and os.path.isdir(codex_dir):
+        if codex_theme and repo_statusline_dir:
             theme_src = os.path.join(repo_statusline_dir, "cli-beginner-dark.tmTheme")
             if os.path.isfile(theme_src):
                 themes_dir = os.path.join(codex_dir, "themes")
@@ -595,12 +610,13 @@ def connect_hooks(repo_statusline_dir=None):
             try:
                 with open(codex_cfg, "r", encoding="utf-8") as f:
                     text = f.read()
-                # Replace light theme catppuccin-latte with high-contrast dark theme
-                text = re.sub(
-                    r'(?m)^theme\s*=\s*"catppuccin-latte"\s*$',
-                    'theme = "cli-beginner-dark"',
-                    text,
-                )
+                # Only when asked: replace light theme catppuccin-latte with the high-contrast dark theme
+                if codex_theme:
+                    text = re.sub(
+                        r'(?m)^theme\s*=\s*"catppuccin-latte"\s*$',
+                        'theme = "cli-beginner-dark"',
+                        text,
+                    )
                 block_start = "# >>> permission-guard (Herdr Permission Switch)"
                 block_end = "# <<< permission-guard"
                 hook_block = (
@@ -647,6 +663,125 @@ def connect_hooks(repo_statusline_dir=None):
                 sys.stderr.write(f"[permission-guard] codex config error: {e}\n")
 
 
+def _guard_hook_command(cmd):
+    return isinstance(cmd, str) and "permission-guard.py" in cmd and " hook" in cmd
+
+
+def disconnect_hooks(agents=ALL_AGENTS, codex_theme=False):
+    """Remove only what connect_hooks added. Everything else in each file stays as it is."""
+    home = os.path.expanduser("~")
+    done = []
+    claude_cfg = os.path.join(home, ".claude", "settings.json")
+    if "claude" in agents and os.path.isfile(claude_cfg):
+        try:
+            with open(claude_cfg, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            hooks = data.get("hooks") if isinstance(data.get("hooks"), dict) else {}
+            pre = hooks.get("PreToolUse")
+            if isinstance(pre, list):
+                kept = []
+                for item in pre:
+                    if isinstance(item, dict) and isinstance(item.get("hooks"), list):
+                        rest = [h for h in item["hooks"] if not _guard_hook_command(h.get("command"))]
+                        if not rest:
+                            continue
+                        item = {**item, "hooks": rest}
+                    kept.append(item)
+                if kept != pre:
+                    if kept:
+                        hooks["PreToolUse"] = kept
+                    else:
+                        hooks.pop("PreToolUse", None)
+                    with open(claude_cfg, "w", encoding="utf-8") as f:
+                        json.dump(data, f, ensure_ascii=False, indent=2)
+                        f.write("\n")
+                    done.append("claude")
+        except Exception as e:
+            sys.stderr.write(f"[permission-guard] claude settings error: {e}\n")
+
+    agy_hooks_path = os.path.join(home, ".gemini", "config", "hooks.json")
+    if "agy" in agents and os.path.isfile(agy_hooks_path):
+        try:
+            with open(agy_hooks_path, "r", encoding="utf-8") as f:
+                raw = f.read().strip()
+            agy_data = json.loads(raw) if raw else {}
+            if isinstance(agy_data, dict) and "permission-guard" in agy_data:
+                del agy_data["permission-guard"]
+                with open(agy_hooks_path, "w", encoding="utf-8") as f:
+                    json.dump(agy_data, f, ensure_ascii=False, indent=2)
+                    f.write("\n")
+                done.append("agy")
+        except Exception as e:
+            sys.stderr.write(f"[permission-guard] agy hooks error: {e}\n")
+
+    codex_cfg = os.path.join(home, ".codex", "config.toml")
+    if "codex" in agents and os.path.isfile(codex_cfg):
+        try:
+            with open(codex_cfg, "r", encoding="utf-8") as f:
+                text = f.read()
+            new = text
+            for start, end in CODEX_BLOCKS:
+                new = re.sub(r"\n?" + re.escape(start) + r".*?" + re.escape(end) + r"\n?", "\n", new, flags=re.S)
+            if codex_theme:
+                new = re.sub(r'(?m)^theme\s*=\s*"cli-beginner-dark"\s*$', 'theme = "catppuccin-latte"', new)
+            new = re.sub(r"\n{3,}", "\n\n", new).rstrip("\n") + "\n"
+            if new != text:
+                with open(codex_cfg, "w", encoding="utf-8") as f:
+                    f.write(new)
+                done.append("codex")
+        except Exception as e:
+            sys.stderr.write(f"[permission-guard] codex config error: {e}\n")
+    return done
+
+
+def hooks_status():
+    """Which agents have the permission hook connected (read only)."""
+    home = os.path.expanduser("~")
+    out = {}
+    try:
+        with open(os.path.join(home, ".claude", "settings.json"), encoding="utf-8") as f:
+            data = json.load(f)
+        out["claude"] = any(
+            _guard_hook_command(h.get("command"))
+            for item in (data.get("hooks") or {}).get("PreToolUse", []) if isinstance(item, dict)
+            for h in item.get("hooks", []) if isinstance(h, dict)
+        )
+    except Exception:
+        out["claude"] = False
+    try:
+        with open(os.path.join(home, ".gemini", "config", "hooks.json"), encoding="utf-8") as f:
+            raw = f.read().strip()
+        out["agy"] = "permission-guard" in (json.loads(raw) if raw else {})
+    except Exception:
+        out["agy"] = False
+    try:
+        with open(os.path.join(home, ".codex", "config.toml"), encoding="utf-8") as f:
+            out["codex"] = CODEX_BLOCKS[0][0] in f.read()
+    except Exception:
+        out["codex"] = False
+    return out
+
+
+def _parse_agents(args):
+    """--agents claude,codex  →  ("claude", "codex"); missing → all three."""
+    for i, a in enumerate(args):
+        if a == "--agents" and i + 1 < len(args):
+            picked = tuple(x for x in args[i + 1].split(",") if x in ALL_AGENTS)
+            return picked
+        if a.startswith("--agents="):
+            return tuple(x for x in a.split("=", 1)[1].split(",") if x in ALL_AGENTS)
+    return ALL_AGENTS
+
+
+def _flag_value(args, name):
+    for i, a in enumerate(args):
+        if a == name and i + 1 < len(args):
+            return args[i + 1]
+        if a.startswith(name + "="):
+            return a.split("=", 1)[1]
+    return None
+
+
 def main():
     argv = sys.argv[1:]
     if not argv:
@@ -666,15 +801,25 @@ def main():
         client = argv[1] if len(argv) > 1 else "claude"
         handle_hook(client)
     elif cmd == "connect":
-        src_dir = argv[1] if len(argv) > 1 else os.path.dirname(os.path.abspath(__file__))
-        connect_hooks(src_dir)
-        # Ensure permissions.json exists with default = "ask"
+        # connect [src_dir] [--agents claude,codex,agy] [--codex-theme] [--default ask|safe|full]
+        rest = argv[1:]
+        src_dir = rest[0] if rest and not rest[0].startswith("--") else os.path.dirname(os.path.abspath(__file__))
+        connect_hooks(src_dir, _parse_agents(rest), "--codex-theme" in rest)
+        # permissions.json keeps the person's choice; only a missing default gets one
+        fresh = not os.path.isfile(STATE_PATH)
         st = load_state()
-        if st.get("default") not in VALID_MODES:
-            st["default"] = DEFAULT_MODE
+        if fresh or st.get("default") not in VALID_MODES:
+            wanted = _flag_value(rest, "--default")
+            st["default"] = wanted if wanted in VALID_MODES else DEFAULT_MODE
         save_state(st)
         sync_all_agy_titles()
         print("connected")
+    elif cmd == "disconnect":
+        # disconnect [--agents claude,codex,agy] [--codex-theme]
+        rest = argv[1:]
+        print(json.dumps(disconnect_hooks(_parse_agents(rest), "--codex-theme" in rest)))
+    elif cmd == "hooks-status":
+        print(json.dumps(hooks_status()))
     elif cmd == "agy-title":
         term = argv[1] if len(argv) > 1 else os.environ.get("HC_TERMINAL_ID", "")
         cwd = argv[2] if len(argv) > 2 else ""
