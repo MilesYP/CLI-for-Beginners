@@ -61,5 +61,6 @@
 
 - 不要直接改 `~/.config/herdr-app/` 裡由本資料夾安裝的複本。
 - 不要在沒問過使用者的情況下，替他按 Agent Plans 的 Connect、執行 over9k 的 `setup.sh`、安裝 `todo` 指令或 agent 規則。這些會改 `~/.claude/settings.json`、`~/.claude/CLAUDE.md`、`~/.codex/`。
+- 不要替使用者執行 `install-agents.sh`（會改 Claude／Codex／agy 的設定）。需要時請使用者自己在終端機執行，由他逐項回答；可以先跑 `--dry-run` 給他看會改哪些檔案。
 - 不要改 `~/.claude/statusline-cat.sh` 除了標記 `# herdr-setup: usage cache` 那兩行以外的內容。
 - 不要部署或發布到 herdr.dev；發布 layout 前先問使用者。
