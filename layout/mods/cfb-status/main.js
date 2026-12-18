@@ -31,6 +31,7 @@ import {
   props,
   layout,
   nextCommand,
+  hc,
 } from "herdr";
 import * as fs from "fs/promises";
 
@@ -51,6 +52,27 @@ function normalizeCliKey(raw) {
   if (s.includes("codex")) return "codex";
   if (s.includes("antigravity") || s === "agy" || s.includes("gemini")) return "agy";
   return "";
+}
+
+const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+// PH-030: a session that vanishes stays in the snapshot this long, so a shutdown
+// (which kills every CLI within seconds) never shrinks the list Herdr saved.
+const RESTORE_GONE_GRACE_MS = 180000;
+
+// ps etime: [[dd-]hh:]mm:ss → seconds
+function parseEtime(text) {
+  const m = String(text ?? "").trim().match(/^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$/);
+  if (!m) return null;
+  return ((Number(m[1] || 0) * 24 + Number(m[2] || 0)) * 60 + Number(m[3])) * 60 + Number(m[4]);
+}
+
+// rollout-2026-12-16T20-49-43-<uuid>.jsonl (local time) → { ms, id }
+function rolloutInfo(name) {
+  const m = String(name).match(/^rollout-(\d{4})-(\d{2})-(\d{2})T(\d{2})-(\d{2})-(\d{2})-(.+)\.jsonl$/);
+  if (!m) return null;
+  const id = m[7].match(UUID_RE)?.[0];
+  if (!id) return null;
+  return { ms: new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime(), id };
 }
 
 function restoreKey(item) {
@@ -172,7 +194,91 @@ export default class CustomStatus extends View {
     return null;
   }
 
-  collectActiveAiSessions(liveByTerm) {
+  // PH-030: Codex runs its hooks from a shared background daemon, so the terminal ID
+  // in live-sessions.json is wrong for Codex. Resolve each Codex terminal's session from
+  // its own process instead: `codex resume <id>` argv, or the rollout file created after
+  // the process started in the same folder (~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl).
+  async resolveCodexSessions(codexAddrs) {
+    const out = new Map();
+    if (!codexAddrs.length) return out;
+    this.codexProcCache = this.codexProcCache ?? new Map();
+    this.codexFileCwd = this.codexFileCwd ?? new Map();
+    const nowMs = Date.now();
+    const procs = [];
+    for (const addr of codexAddrs) {
+      try {
+        const res = await hc(["get", addr, "--json"]);
+        if (res?.code !== 0 || !res.stdout) continue;
+        const fg = JSON.parse(res.stdout)?.foreground ?? {};
+        const pid = Number(fg.pid) || null;
+        if (!pid) continue;
+        let cached = this.codexProcCache.get(addr);
+        if (!cached || cached.pid !== pid) {
+          const argv = Array.isArray(fg.argv) ? fg.argv : [];
+          const ri = argv.indexOf("resume");
+          const argvId = ri >= 0 ? (argv.slice(ri + 1).find((x) => UUID_RE.test(String(x))) ?? null) : null;
+          let startMs = null;
+          const ps = await exec("ps", ["-o", "etime=", "-p", String(pid)]);
+          const secs = ps?.code === 0 ? parseEtime(ps.stdout) : null;
+          if (secs != null) startMs = nowMs - secs * 1000;
+          cached = { pid, argvId: argvId ? String(argvId).match(UUID_RE)[0] : null, startMs };
+          this.codexProcCache.set(addr, cached);
+        }
+        procs.push({ addr, cwd: fg.cwd || "", ...cached });
+      } catch {}
+    }
+    for (const k of [...this.codexProcCache.keys()]) {
+      if (!codexAddrs.includes(k)) this.codexProcCache.delete(k);
+    }
+
+    // Rollout files newer than the oldest Codex process, matched to the newest process
+    // in the same folder that had already started when the file was created.
+    const starts = procs.map((p) => p.startMs).filter((x) => x != null);
+    const files = [];
+    if (starts.length) {
+      const minStart = Math.min(...starts) - 5000;
+      const root = `${home().replace(/\/+$/, "")}/.codex/sessions`;
+      for (let d = new Date(minStart); d.getTime() <= nowMs + 86400000; d = new Date(d.getTime() + 86400000)) {
+        const dir = `${root}/${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, "0")}/${String(d.getDate()).padStart(2, "0")}`;
+        let names = [];
+        try { names = await fs.readdir(dir); } catch { continue; }
+        for (const name of names) {
+          const info = rolloutInfo(name);
+          if (!info || info.ms < minStart) continue;
+          const path = `${dir}/${name}`;
+          let cwd = this.codexFileCwd.get(path);
+          if (cwd === undefined) {
+            cwd = "";
+            try {
+              const head = await exec("head", ["-c", "4096", path]);
+              const m = head?.stdout?.match(/"cwd":"((?:[^"\\]|\\.)*)"/);
+              if (m) cwd = JSON.parse(`"${m[1]}"`);
+            } catch {}
+            this.codexFileCwd.set(path, cwd);
+          }
+          files.push({ ...info, cwd });
+        }
+      }
+    }
+    files.sort((a, b) => a.ms - b.ms);
+    const latestFile = new Map();
+    for (const f of files) {
+      let best = null;
+      for (const p of procs) {
+        if (p.startMs == null || p.cwd !== f.cwd || p.startMs > f.ms + 5000) continue;
+        if (!best || p.startMs > best.startMs) best = p;
+      }
+      if (best) latestFile.set(best.addr, f);
+    }
+    for (const p of procs) {
+      const f = latestFile.get(p.addr);
+      const id = f?.id || p.argvId;
+      if (id) out.set(p.addr, { session_id: id, cwd: p.cwd });
+    }
+    return out;
+  }
+
+  collectActiveAiSessions(liveByTerm, codexByTerm = new Map()) {
     const allSpaces = (spaces() ?? []).filter((s) => !s.machine);
     const spaceById = new Map(allSpaces.map((s) => [s.id, s]));
     const allPanes = panes() ?? [];
@@ -180,6 +286,10 @@ export default class CustomStatus extends View {
     const allTerms = terminals() ?? [];
     const termById = new Map(allTerms.map((t) => [t.address, t]));
     const agyTitles = shared(AGY_TITLES_SHARED) ?? {};
+    const recBySession = new Map();
+    for (const r of Object.values(liveByTerm ?? {})) {
+      if (r?.session_id) recBySession.set(`${r.cli || ""}:${r.session_id}`, r);
+    }
 
     const out = [];
     const seen = new Set();
@@ -189,10 +299,20 @@ export default class CustomStatus extends View {
       if (!sp) continue; // skip remote spaces
       const term = termById.get(a.address);
       if (term?.parent) continue; // skip sub-agents
-      const rec = liveByTerm?.[a.address];
-      if (!rec || !rec.session_id || rec.ended || !rec.interacted) continue;
-
       const agentCli = normalizeCliKey(a.program?.key || a.app || term?.agent);
+
+      let rec;
+      if (agentCli === "codex") {
+        // PH-030: Codex session comes from the process, not the hook's terminal ID
+        const cx = codexByTerm.get(a.address);
+        if (!cx) continue;
+        const hookRec = recBySession.get(`codex:${cx.session_id}`);
+        rec = { cli: "codex", ai: "Codex", session_id: cx.session_id, cwd: cx.cwd, subject: hookRec?.subject ?? null };
+      } else {
+        rec = liveByTerm?.[a.address];
+        if (!rec || !rec.session_id || rec.ended || !rec.interacted) continue;
+      }
+
       const recCli = normalizeCliKey(rec.cli || rec.ai);
       if (agentCli && recCli && agentCli !== recCli) continue;
 
@@ -256,18 +376,36 @@ export default class CustomStatus extends View {
         ]);
 
         const liveByTerm = liveData?.by_terminal ?? {};
-        const activeNow = this.collectActiveAiSessions(liveByTerm);
+        const nowMs = Date.now();
+
+        // Codex sessions come from each Codex process (refreshed at most every 15 s)
+        const codexAddrs = (agents() ?? [])
+          .filter((a) => normalizeCliKey(a.program?.key || a.app) === "codex")
+          .map((a) => a.address)
+          .sort();
+        const codexSig = codexAddrs.join(",");
+        if (!this.codexByTerm || this.codexSig !== codexSig || nowMs - (this.codexResolvedAt ?? 0) > 15000) {
+          this.codexByTerm = await this.resolveCodexSessions(codexAddrs);
+          this.codexSig = codexSig;
+          this.codexResolvedAt = nowMs;
+        }
+
+        const activeNow = this.collectActiveAiSessions(liveByTerm, this.codexByTerm);
         const activeKeys = new Set(activeNow.map(restoreKey));
+        const userEnded = (item) => {
+          const rec = item?.terminal ? liveByTerm[item.terminal] : null;
+          return Boolean(rec && rec.session_id === item.session_id && rec.ended);
+        };
 
         let pendingList = Array.isArray(pendingData?.sessions) ? pendingData.sessions : [];
         let pendingChanged = false;
+        const prevSessions = Array.isArray(snapData?.sessions) ? snapData.sessions : [];
+        const sameBoot = !bootTime || !snapData?.boot_time || snapData.boot_time === bootTime;
 
         // First check after Herdr starts: detect reboot or crashed AI terminals from previous snapshot
         if (!this.restoreBootChecked) {
           this.restoreBootChecked = true;
-          const prevSessions = Array.isArray(snapData?.sessions) ? snapData.sessions : [];
-          const prevBoot = snapData?.boot_time || null;
-          const rebooted = Boolean(bootTime && prevBoot && prevBoot !== bootTime);
+          const rebooted = Boolean(bootTime && snapData?.boot_time && snapData.boot_time !== bootTime);
 
           if (prevSessions.length > 0) {
             const paneByTerm = new Map((panes() ?? []).filter((p) => p.terminal).map((p) => [p.terminal, p]));
@@ -277,16 +415,14 @@ export default class CustomStatus extends View {
               if (!item || !item.session_id) continue;
               const k = restoreKey(item);
               if (activeKeys.has(k) || existingPendingKeys.has(k)) continue;
-
-              const liveRec = item.terminal ? liveByTerm[item.terminal] : null;
-              const explicitlyEnded = Boolean(liveRec && liveRec.session_id === item.session_id && liveRec.ended);
-              if (explicitlyEnded) continue;
+              if (userEnded(item)) continue;
 
               const p = item.terminal ? paneByTerm.get(item.terminal) : null;
               const droppedToShell = Boolean(p && !p.program?.agent && p.program?.shell);
 
               if (rebooted || droppedToShell) {
-                pendingList.push(item);
+                const { gone_at: _g, last_seen: _l, ...clean } = item;
+                pendingList.push(clean);
                 existingPendingKeys.add(k);
                 pendingChanged = true;
               }
@@ -320,28 +456,31 @@ export default class CustomStatus extends View {
           this.openRestoreDialog();
         }
 
-        // Update active snapshot, guarding against shutdown wipeout:
-        // if we previously had active sessions in this same boot and suddenly see 0,
-        // only clear when every previous session has explicitly ended.
-        const prevSessions = Array.isArray(snapData?.sessions) ? snapData.sessions : [];
-        const sameBoot = !bootTime || !snapData?.boot_time || snapData.boot_time === bootTime;
-        const allPrevEnded = prevSessions.every((item) => {
-          const rec = item?.terminal ? liveByTerm[item.terminal] : null;
-          return Boolean(rec && rec.session_id === item.session_id && rec.ended);
-        });
-        const allowWriteSnapshot = activeNow.length > 0 || !sameBoot || prevSessions.length === 0 || allPrevEnded;
-
-        if (allowWriteSnapshot) {
-          const prevSig = JSON.stringify(prevSessions.map((x) => [x.terminal, x.cli, x.session_id, x.space_id, x.tab_name, x.title, x.cwd]));
-          const nextSig = JSON.stringify(activeNow.map((x) => [x.terminal, x.cli, x.session_id, x.space_id, x.tab_name, x.title, x.cwd]));
-          if (prevSig !== nextSig || snapData?.boot_time !== bootTime) {
-            await writeJsonAtomic(restoreSnapshotPath(), {
-              version: 1,
-              boot_time: bootTime,
-              updated_at: Date.now(),
-              sessions: activeNow,
-            });
+        // PH-030: the snapshot only grows within one boot. A session that vanished is
+        // kept with gone_at for RESTORE_GONE_GRACE_MS (a shutdown never gets that far);
+        // it leaves early only when the person ended it, or its terminal now runs
+        // another session.
+        const next = activeNow.map((x) => ({ ...x, last_seen: nowMs }));
+        if (sameBoot) {
+          const activeTerms = new Set(activeNow.map((x) => x.terminal));
+          for (const item of prevSessions) {
+            if (!item?.session_id || activeKeys.has(restoreKey(item))) continue;
+            if (userEnded(item)) continue;
+            if (item.terminal && activeTerms.has(item.terminal)) continue;
+            const goneAt = Number(item.gone_at) || nowMs;
+            if (nowMs - goneAt > RESTORE_GONE_GRACE_MS) continue;
+            next.push({ ...item, gone_at: goneAt });
           }
+        }
+
+        const sig = (list) => JSON.stringify(list.map((x) => [x.terminal, x.cli, x.session_id, x.space_id, x.tab_name, x.title, x.cwd, x.gone_at ?? null]));
+        if (sig(prevSessions) !== sig(next) || snapData?.boot_time !== bootTime || snapData?.version !== 2) {
+          await writeJsonAtomic(restoreSnapshotPath(), {
+            version: 2,
+            boot_time: bootTime,
+            updated_at: nowMs,
+            sessions: next,
+          });
         }
       } finally {
         this.restoreSyncing = false;

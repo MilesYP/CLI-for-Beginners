@@ -40,7 +40,7 @@
 | 右側 To-do（標題顯示目前空間；唯讀顯示該專案進度 MCP 的 STATUS.yaml：各狀態數量、待你決定、工作卡片〈誰負責、狀態、階段、下一步〉，點卡片看存檔點與最近驗收，底部列共用檔鎖；沒有 STATUS.yaml 的專案顯示「還沒接入」） | `cfb-todos` | 由 herunan/herdr-over9k 的 `over9k-todos` 改寫；YAML 解析用 js-yaml 4.1.0（MIT，`layout/mods/cfb-todos/vendor/`） |
 | 底部狀態列與三段權限開關＋重開機恢復入口 | `cfb-status` | 由 Herdr `workspace-status` 客製擴充 |
 | macOS 系統通知與防誤報過濾（AI Agent 通知改送 macOS 通知中心，顯示空間名稱、Session 主題、AI 圖示與待處理狀態，點擊跳回該 Session；一般操作回饋維持視窗內小卡） | `cfb-toast` | 自寫（由 Herdr 內建 `toast` 改寫） |
-| 重開機後恢復上次 AI Session 跳出式清單（記錄互動中的 Claude／Codex／AGY session，重啟後自動彈出勾選恢復，優先復用原分頁、找不到開新分頁） | `cfb-restore` | 自寫 |
+| 重開機後恢復上次 AI Session 跳出式清單（記錄互動中的 Claude／Codex／AGY session，關機時不縮水，重啟後自動彈出勾選恢復，優先復用原分頁、找不到開新分頁，確認真的啟動才移出清單） | `cfb-restore` | 自寫 |
 
 layout 由 Herdr 0.1.16 內建 `main` 改出，版面檔位於 `layout/layouts/cli-for-beginners.json`。
 

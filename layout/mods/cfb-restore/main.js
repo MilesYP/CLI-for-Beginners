@@ -14,6 +14,7 @@ import {
   agents,
   panes,
   hc,
+  exec,
   home,
   appHome,
   readTextFile,
@@ -66,7 +67,8 @@ function resumeArgv(item) {
   const id = String(item.session_id || "").trim();
   if (!id) return null;
   if (cli === "claude") return ["claude", "--resume", id];
-  if (cli === "codex") return ["codex", "resume", id];
+  // PH-030: skip Codex's startup update prompt, which can grab the restore and exit
+  if (cli === "codex") return ["codex", "-c", "check_for_update_on_startup=false", "resume", id];
   if (cli === "agy") return ["agy", "--resume", id];
   return null;
 }
@@ -75,6 +77,45 @@ function resumeCommandText(item) {
   const argv = resumeArgv(item);
   if (!argv) return "";
   return argv.map(shQuote).join(" ");
+}
+
+// PH-030: send without the "<hc from=…>" tag hc adds when the sender sits in a terminal
+async function sendLine(terminal, line) {
+  return exec("env", ["-u", "HC_TERMINAL_ID", "-u", "HC_SCOPE", "hc", "send", terminal, line]);
+}
+
+async function sleepMs(ms) {
+  try { await exec("sleep", [String(ms / 1000)]); } catch {}
+}
+
+async function liveAddresses() {
+  try {
+    const res = await hc(["ls", "--json"]);
+    const list = JSON.parse(res?.stdout || "{}")?.terminals ?? [];
+    return new Set(list.map((t) => t.address));
+  } catch {
+    return new Set();
+  }
+}
+
+async function foregroundOf(terminal) {
+  try {
+    const res = await hc(["get", terminal, "--json"]);
+    if (res?.code !== 0 || !res.stdout) return null;
+    return JSON.parse(res.stdout)?.foreground ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function lastLines(terminal, n = 2) {
+  try {
+    const res = await hc(["read", terminal]);
+    const lines = String(res?.stdout || "").split("\n").map((l) => l.trim()).filter(Boolean);
+    return lines.slice(-n).join(" ／ ").slice(0, 160);
+  } catch {
+    return "";
+  }
 }
 
 async function readJsonSafe(path) {
@@ -222,65 +263,42 @@ export default class SessionRestoreDialog extends View {
     });
   }
 
-  async restoreOne(item) {
+  // Start one session: type into its original idle shell, else open a tab.
+  // Returns { ok, terminal?, newTab?, error? } — ok only means the command went out.
+  async launchOne(item) {
     const argv = resumeArgv(item);
     if (!argv) return { ok: false, error: "不支援的 CLI 或缺少 Resume ID" };
 
-    // 1. Prefer reusing original terminal if it is still live and sitting at an empty shell
     if (item.terminal) {
-      try {
-        const res = await hc(["get", item.terminal, "--json"]);
-        if (res.code === 0 && res.stdout) {
-          const info = JSON.parse(res.stdout);
-          const fg = info?.foreground ?? {};
-          const fgName = String(fg.name ?? "").toLowerCase();
-          const activeAgents = new Set((agents() ?? []).map((a) => a.address));
-          const isIdleShell =
-            info?.state === "live" &&
-            !activeAgents.has(item.terminal) &&
-            SHELLS.has(fgName);
-
-          if (isIdleShell) {
-            const cmd = resumeCommandText(item);
-            const line =
-              item.cwd && fg.cwd !== item.cwd
-                ? `cd ${shQuote(item.cwd)} && ${cmd}`
-                : cmd;
-            const sendRes = await hc(["send", item.terminal, line]);
-            if (sendRes.code === 0) {
-              return { ok: true, mode: "reused" };
-            }
-            return {
-              ok: false,
-              error: (sendRes.stderr || sendRes.stdout || "送出指令到原分頁失敗").trim(),
-            };
-          }
-        }
-      } catch {
-        // Fall through to opening a new tab
+      const fg = await foregroundOf(item.terminal);
+      const activeAgents = new Set((agents() ?? []).map((a) => a.address));
+      const fgName = String(fg?.name ?? "").toLowerCase();
+      if (fg && !activeAgents.has(item.terminal) && SHELLS.has(fgName)) {
+        const cmd = resumeCommandText(item);
+        const line = item.cwd && fg.cwd !== item.cwd ? `cd ${shQuote(item.cwd)} && ${cmd}` : cmd;
+        const res = await sendLine(item.terminal, line);
+        if (res?.code === 0) return { ok: true, terminal: item.terminal };
+        return { ok: false, error: (res?.stderr || res?.stdout || "送出指令到原分頁失敗").trim() };
       }
     }
 
-    // 2. Otherwise open a new tab in the original space (or a new space if gone)
     try {
       const targetSpace = this.findTargetSpace(item);
-      if (targetSpace) {
-        run("tab.new", {
-          space: targetSpace.id,
-          folder: item.cwd || targetSpace.folder || undefined,
-          name: item.tab_name || item.title || undefined,
-          argv,
-          focus: false,
-        });
-        return { ok: true, mode: "new-tab" };
-      }
-      run("space.new", {
-        name: item.space_name || undefined,
-        folder: item.cwd || undefined,
-        argv,
-        focus: false,
-      });
-      return { ok: true, mode: "new-space" };
+      const r = targetSpace
+        ? await Promise.resolve(run("tab.new", {
+            space: targetSpace.id,
+            folder: item.cwd || targetSpace.folder || undefined,
+            name: item.tab_name || item.title || undefined,
+            argv,
+            focus: false,
+          }))
+        : await Promise.resolve(run("space.new", {
+            name: item.space_name || undefined,
+            folder: item.cwd || undefined,
+            argv,
+            focus: false,
+          }));
+      return { ok: true, terminal: typeof r?.terminal === "string" ? r.terminal : null, newTab: true };
     } catch (err) {
       return { ok: false, error: String(err?.message || err || "建立分頁失敗") };
     }
@@ -295,30 +313,59 @@ export default class SessionRestoreDialog extends View {
 
     const overlayId = props()?.overlay;
     this.restoring = true;
-    this.progressText = `正在恢復 (0/${targets.length})…`;
+    this.progressText = `正在啟動 (0/${targets.length})…`;
     cx.notify();
 
     cx.spawn(async (cx) => {
-      let okCount = 0;
-      let failCount = 0;
       const succeededKeys = new Set();
+      let failCount = 0;
 
       try {
+        // 1. Send every command first
+        const before = await liveAddresses();
+        const launched = [];
         for (let i = 0; i < targets.length; i += 1) {
           const item = targets[i];
           const key = sessionKey(item);
-          this.progressText = `正在恢復 (${i + 1}/${targets.length})…`;
+          this.progressText = `正在啟動 (${i + 1}/${targets.length})…`;
           cx.notify();
-
-          const result = await this.restoreOne(item);
-          if (result.ok) {
-            okCount += 1;
-            succeededKeys.add(key);
-            this.errors.delete(key);
+          const res = await this.launchOne(item);
+          if (res.ok) {
+            launched.push({ item, key, ...res });
           } else {
             failCount += 1;
-            this.errors.set(key, result.error || "恢復失敗");
+            this.errors.set(key, res.error || "恢復失敗");
           }
+        }
+
+        // 2. PH-030: it only counts once a terminal really runs that session ID
+        const waiting = new Map(launched.map((l) => [l.key, l]));
+        const claimed = new Set();
+        for (let tick = 0; tick < 30 && waiting.size > 0; tick += 1) {
+          this.progressText = `確認啟動中（${launched.length - waiting.size}/${launched.length}）…`;
+          cx.notify();
+          await sleepMs(1000);
+          const now = await liveAddresses();
+          const fresh = [...now].filter((a) => !before.has(a));
+          for (const [key, l] of [...waiting]) {
+            const candidates = l.terminal ? [l.terminal] : fresh.filter((a) => !claimed.has(a));
+            for (const addr of candidates) {
+              const fg = await foregroundOf(addr);
+              const args = Array.isArray(fg?.argv) ? fg.argv.map(String) : [];
+              if (args.includes(String(l.item.session_id))) {
+                claimed.add(addr);
+                succeededKeys.add(key);
+                this.errors.delete(key);
+                waiting.delete(key);
+                break;
+              }
+            }
+          }
+        }
+        for (const [key, l] of waiting) {
+          failCount += 1;
+          const tail = l.terminal ? await lastLines(l.terminal) : "";
+          this.errors.set(key, tail ? `沒有啟動：${tail}` : "30 秒內沒看到它啟動");
         }
 
         this.items = this.items.filter((x) => !succeededKeys.has(sessionKey(x)));
@@ -330,6 +377,7 @@ export default class SessionRestoreDialog extends View {
         cx.notify();
       }
 
+      const okCount = succeededKeys.size;
       if (failCount === 0 && okCount > 0) {
         notify({
           title: `已恢復 ${okCount} 個 AI Session`,

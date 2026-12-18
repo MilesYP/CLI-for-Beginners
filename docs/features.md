@@ -63,8 +63,9 @@
     - **防誤報過濾**：正在檢視該終端機、狀態已為 `idle`、狀態變更超過 90 秒（舊 session 重連／重繪觸發）或同一 `(status, since/turn)` 已通知過時，靜默吞掉不跳通知也不出聲（建議將 `~/.config/herdr-app/settings.json` 的 `sounds.enabled` 設為 `false`，由 `cfb-toast` 在通過過濾後才播提示音）。
     - **一般操作回饋**（例如複製路徑、刪除檔案、錯誤與機器登入提示）維持原本 Herdr 視窗內小卡。
 - **重開機後恢復關機前的 AI Session（`layout/mods/cfb-restore/` ＋ `cfb-status`，2026-12-12）**：
-  - 平時由 `cfb-status` 定時比對目前 Herdr 執行中的 AI 分頁與 `~/.config/herdr-app/data/cfb-restore/live-sessions.json`（只收錄已實際互動過、尚未正常結束的 Claude／Codex／AGY 對話；剛開 CLI 還沒互動的不列入），寫入 `snapshot.json` 並記錄系統開機時間（`kern.boottime`），同時在異常全數斷線時保留上次快照、防止關機瞬間被清空。
-  - 重開機或 Herdr 異常重啟後，自動偵測未恢復的 AI Session 並彈出置中視窗（依空間分組、可全選／單選、略過已開啟的對話）；點擊「恢復已勾選」時，優先復用原本已退回空白 shell 的分頁直接執行 resume，找不到原分頁或已被佔用時才在原空間開新分頁。失敗項目會保留在清單供單獨重試或複製恢復指令。
+  - 平時由 `cfb-status` 每 5 秒比對目前 Herdr 執行中的 AI 分頁，寫入 `snapshot.json` 並記錄系統開機時間（`kern.boottime`）。Claude／AGY 的 session 取自 hook 寫的 `~/.config/herdr-app/data/cfb-restore/live-sessions.json`（只收錄已實際互動過的對話）；**Codex 的 hook 由共用背景程式執行、記到的分頁不可靠，改從分頁裡的 Codex 行程反查**：`codex resume <ID>` 直接讀參數，新開的則用行程啟動時間＋資料夾對應 `~/.codex/sessions` 的 rollout 檔（2026-12-18，PH-030）。
+  - **快照在同一次開機內只增不減**（PH-030）：對話消失後保留 3 分鐘（標 `gone_at`），關機時所有 CLI 幾秒內一起被關掉，不會再把清單越寫越少；只有「你自己退出」（Claude 的 `prompt_input_exit`／`clear`／`logout`／`resume`）或該分頁已改跑別的對話才提早移除。關機、關分頁時 CLI 送的結束原因是 `other`，ProgressHub hook 只記原因、不標成已結束。
+  - 重開機或 Herdr 異常重啟後，自動偵測未恢復的 AI Session 並彈出置中視窗（依空間分組、可全選／單選、略過已開啟的對話）；點擊「恢復已勾選」時，優先復用原本已退回空白 shell 的分頁直接執行 resume，找不到原分頁或已被佔用時才在原空間開新分頁。**送出後最多等 30 秒，確認分頁裡真的跑起帶該 ID 的對話才算成功**；沒啟動的保留在清單並顯示分頁最後的訊息，可單獨重試或複製恢復指令。Codex 以 `-c check_for_update_on_startup=false` 啟動，避免更新提示把恢復吃掉；送出指令時不帶 `<hc>` 標籤。
   - 按「稍後再說」關閉彈窗後，底部狀態列右側會顯示 `↻ 恢復對話 (N)` 膠囊按鈕，可隨時點開或執行 `herdr-app do mod.open '{"name":"cfb-restore"}'` 重新開啟。
 - **左側 Agent 列右鍵選單「恢復成未讀樣式（藍點）」（`layout/mods/cfb-sidebar/views/agents.js`）**：
   - 在左側 `Agents` 清單中對任一 Agent 按**滑鼠右鍵**會彈出下拉選單，可點選 **`標記為未讀（顯示藍點）`** 將已讀的空心灰圓環恢復為未讀實心藍點與亮白標題（並提供 **`標記為已讀（清除藍點）`** 與 **`釘選到最上方 / 取消釘選`**）；下次左鍵點擊該 Agent 查看對話時會自動恢復為已讀。
