@@ -82,7 +82,8 @@ sh uninstall.sh                   # 切回 main 並移除介面；資料檔保�
 | Claude Code | `~/.claude/settings.json` 加一個 PreToolUse hook；新增 `~/.claude/herdr-usage-cache.sh`；`~/.claude/statusline-cat.sh` 結尾加兩行（有這個檔才加） | 回答 y |
 | Codex | `~/.codex/config.toml` 結尾加兩段有標記的 hook 區塊；深色主題另外詢問 | 回答 y |
 | Antigravity | `~/.gemini/config/hooks.json` 加 `permission-guard`；`~/.gemini/antigravity-cli/` 的 `statusline.sh`、`title.sh`、`herdr-usage-cache.sh` | 回答 y |
-| Plan 面板 Connect | Claude／Codex／agy 的 hook 設定（每則訊息會附加「把步驟發佈到 Plan」的指示） | 你在 Plan 面板按 Connect |
+| Plan 面板 Connect | Claude／Codex／agy 的 hook 設定（Claude、Codex 每則訊息會附加「把步驟發佈到 Plan」的指示，回覆方式會因此改變）；改前會在原檔旁留一份 `.bak-agent-plans` | 你在 Plan 面板按 Connect；再按一次或 `install-agents.sh --remove` 移除 |
+| macOS 通知 App | 在 `~/Applications/` 建立 `Herdr-Claude.app`、`Herdr-Codex.app`、`Herdr-Antigravity.app`（不改任何 AI 設定） | 你自己執行 `sh ~/.config/herdr-app/mods/cfb-toast/setup-ai-notifiers.sh` |
 
 - **永遠不會改**：`~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md`、`~/.gemini/GEMINI.md` 這類規則檔，以及各 AI 的對話紀錄與記憶。
 - **原檔保留**：`install-agents.sh` 第一次改某個檔案前，會把原檔存進 `backups/original/`，不會被輪替刪掉。`--remove` 只拿掉本工具加入的部分，你之後自己改的設定不受影響。

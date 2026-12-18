@@ -6,7 +6,7 @@
 #
 #   sh install-agents.sh                 逐項詢問後安裝
 #   sh install-agents.sh --dry-run       只列出會改哪些檔案，不動任何東西
-#   sh install-agents.sh --remove        拔除接上的 hook 與腳本，還原原檔（會先詢問）
+#   sh install-agents.sh --remove        拔除接上的 hook 與腳本（含 Plan 面板 Connect 的 hook），還原原檔（會先詢問）
 #   sh install-agents.sh --yes claude codex agy [--codex-theme] [--default ask|safe|full]
 #                                        不詢問，直接接上指定的 agent（給熟悉的人或腳本用）
 #   sh install-agents.sh --remove --yes [claude codex agy]   不詢問，直接拔除
@@ -20,6 +20,7 @@ MANIFEST="$ORIG/manifest.tsv"
 SHARED="$HOME/.config/ai-statusline"
 GUARD="$SHARED/permission-guard.py"
 REPO_GUARD="$HERE/cli/permission-guard.py"   # 拔除與查狀態一律用 repo 版（舊版安裝的腳本沒有 disconnect）
+PLAN_HOOK="$HERE/layout/mods/cfb-plans/hook/plan.py"   # Plan 面板 Connect 用的 hook（只用來查狀態與拔除）
 AGY_DIR="$HOME/.gemini/antigravity-cli"
 STATUSLINE_CAT="$HOME/.claude/statusline-cat.sh"
 MARK="# herdr-setup: usage cache"
@@ -111,8 +112,14 @@ strip_marked_lines() { # $1 檔案 $2 標記：刪掉標記行和它下一行
 restore_if_same() { # 設定檔拔除後若和原檔內容一樣（只差排版），換回原檔，連排版都還原
   p="$1"
   [ -f "$MANIFEST" ] && grep -q "^backed	$p\$" "$MANIFEST" || return 0
-  if python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1]))==json.load(open(sys.argv[2])) else 1)' "$ORIG/files$p" "$p" 2>/dev/null \
-     || cmp -s "$ORIG/files$p" "$p"; then
+  if python3 -c '
+import json, sys
+a, b = (open(f, encoding="utf-8").read() for f in sys.argv[1:3])
+try:
+    same = json.loads(a) == json.loads(b)
+except ValueError:  # 不是 JSON（例如 config.toml）：只差結尾空行也算一樣
+    same = a.rstrip() == b.rstrip()
+sys.exit(0 if same else 1)' "$ORIG/files$p" "$p" 2>/dev/null; then
     cp -p "$ORIG/files$p" "$p" && forget "$p"
   fi
 }
@@ -126,6 +133,10 @@ restore_or_delete() { # 依清單還原原檔或刪除本工具新建的檔案�
   elif [ -e "$p" ]; then
     say "    · $p 沒有本工具的安裝紀錄（你自己的檔案，或舊版安裝留下的），保留不動"
   fi
+}
+
+plan_connected() { # $1 agent：Plan 面板是否已接上這個 agent
+  python3 "$PLAN_HOOK" status 2>/dev/null | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin).get(sys.argv[1],{}).get("connected") else 1)' "$1" 2>/dev/null
 }
 
 has_claude() { [ -d "$HOME/.claude" ]; }
@@ -159,27 +170,39 @@ if [ "$MODE" = remove ]; then
       codex) label="Codex：~/.codex/config.toml 的兩段 hook 區塊、深色主題（改回 catppuccin-latte）" ;;
       agy) label="Antigravity：~/.gemini/config/hooks.json 的 permission-guard、狀態列／標題／用量腳本" ;;
     esac
-    ask "  拔除 ${label}？" || continue
-    python3 "$REPO_GUARD" disconnect --agents "$ag" --codex-theme >/dev/null || true
+    if ask "  拔除 ${label}？"; then
+      python3 "$REPO_GUARD" disconnect --agents "$ag" --codex-theme >/dev/null || true
+      case "$ag" in
+        claude)
+          strip_marked_lines "$STATUSLINE_CAT" "$MARK"
+          restore_if_same "$STATUSLINE_CAT"
+          rm -f "$HOME/.claude/herdr-usage-cache.sh" && forget "$HOME/.claude/herdr-usage-cache.sh" ;;
+        codex)
+          restore_or_delete "$HOME/.codex/themes/cli-beginner-dark.tmTheme"
+          rmdir "$HOME/.codex/themes" 2>/dev/null || true ;;
+        agy)
+          strip_marked_lines "$SHARED/statusline.sh" "$AGY_MARK"
+          rm -f "$AGY_DIR/herdr-usage-cache.sh" && forget "$AGY_DIR/herdr-usage-cache.sh"
+          restore_or_delete "$AGY_DIR/statusline.sh"
+          restore_or_delete "$AGY_DIR/title.sh" ;;
+      esac
+      say "  ✓ $ag 的權限與用量設定已拔除"
+      REMOVED="$REMOVED $ag"
+    fi
+    # Plan 面板的 Connect 是另一組 hook（Claude／Codex 每則訊息會多一段「把步驟發佈到 Plan」的指示）
+    if plan_connected "$ag"; then
+      if [ "$ag" = agy ]; then plabel="Antigravity 的 Plan 面板 hook（同步 agy 的步驟到 Plan）"
+      else plabel="${ag} 的 Plan 面板 hook（每則訊息會附加「把步驟發佈到 Plan」的指示，會改變 AI 的回覆方式）"; fi
+      if ask "  也拔除 ${plabel}？"; then
+        python3 "$PLAN_HOOK" disconnect "$ag" >/dev/null 2>&1 && say "  ✓ $ag 的 Plan hook 已拔除" \
+          || say "  ⚠ $ag 的 Plan hook 拔除失敗，可在 Herdr 的 Plan 面板再按一次 Connect 移除"
+      fi
+    fi
     case "$ag" in
-      claude)
-        restore_if_same "$HOME/.claude/settings.json"
-        strip_marked_lines "$STATUSLINE_CAT" "$MARK"
-        restore_if_same "$STATUSLINE_CAT"
-        rm -f "$HOME/.claude/herdr-usage-cache.sh" && forget "$HOME/.claude/herdr-usage-cache.sh" ;;
-      codex)
-        restore_if_same "$HOME/.codex/config.toml"
-        restore_or_delete "$HOME/.codex/themes/cli-beginner-dark.tmTheme"
-        rmdir "$HOME/.codex/themes" 2>/dev/null || true ;;
-      agy)
-        restore_if_same "$HOME/.gemini/config/hooks.json"
-        strip_marked_lines "$SHARED/statusline.sh" "$AGY_MARK"
-        rm -f "$AGY_DIR/herdr-usage-cache.sh" && forget "$AGY_DIR/herdr-usage-cache.sh"
-        restore_or_delete "$AGY_DIR/statusline.sh"
-        restore_or_delete "$AGY_DIR/title.sh" ;;
+      claude) restore_if_same "$HOME/.claude/settings.json" ;;
+      codex) restore_if_same "$HOME/.codex/config.toml" ;;
+      agy) restore_if_same "$HOME/.gemini/config/hooks.json" ;;
     esac
-    say "  ✓ $ag 已拔除"
-    REMOVED="$REMOVED $ag"
   done
   # 三套都沒接了，才處理共用資料夾；仍被設定檔引用的狀態列不刪，免得你的狀態列變空白
   remain=$(python3 "$REPO_GUARD" hooks-status 2>/dev/null || echo '{}')
